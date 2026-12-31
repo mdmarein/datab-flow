@@ -44,7 +44,16 @@ export function parseCSV(text, startRow = 0) {
   }
   if (cell || row.length) { row.push(cell); rows.push(row); }
 
-  const nonempty = rows.filter(r => r.some(c => c.trim()));
+  const table = tableFromGrid(rows, startRow);
+  return table.headers.length ? { ...table, sep } : table;
+}
+
+/**
+ * Grilla de celdas → { headers, rows }, descartando filas vacías.
+ * startRow cuenta solo filas con datos (0 = la primera).
+ */
+export function tableFromGrid(grid, startRow = 0) {
+  const nonempty = grid.filter(r => r.some(c => c.trim()));
   if (!nonempty.length) return { headers: [], rows: [] };
 
   // Normalizar longitud de filas al largo del header
@@ -57,7 +66,7 @@ export function parseCSV(text, startRow = 0) {
     return r.slice(0, ncols);
   });
 
-  return { headers, rows: dataRows, sep };
+  return { headers, rows: dataRows };
 }
 
 /**

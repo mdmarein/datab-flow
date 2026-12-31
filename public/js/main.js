@@ -4,7 +4,7 @@
  */
 
 import { getState, setState, resetSession, rebuildWhitelist, subscribe } from './modules/state.js';
-import { parseCSV, toCSV, schemaHash, detectIdColumns } from './modules/parser.js';
+import { parseCSV, toCSV, schemaHash, detectIdColumns, tableFromGrid } from './modules/parser.js';
 import { autoFixEmail } from './modules/validator.js';
 import { correctDomain, correctSuffix } from './modules/domains.js';
 import { findDuplicates, buildExcluded } from './modules/duplicates.js';
@@ -309,8 +309,11 @@ function _applyStartRow(n) {
   }
 }
 
+// `buf` es el archivo de texto, o la grilla ya leída de un XLSX
 function _applyEncoding(buf, encKey, filename, updateCols) {
-  const text = _decodeBuffer(buf, encKey);
+  const isGrid = Array.isArray(buf);
+  const text   = isGrid ? '' : _decodeBuffer(buf, encKey);
+  const parse  = startRow => isGrid ? { ...tableFromGrid(buf, startRow), sep: ',' } : parseCSV(text, startRow);
   let startRow = getState().csvStartRow || 0;
 
   if (filename !== null) {
@@ -320,7 +323,7 @@ function _applyEncoding(buf, encKey, filename, updateCols) {
     if (learnedRow !== null) {
       startRow = learnedRow;
     } else {
-      const rawParse   = parseCSV(text, 0);
+      const rawParse   = parse(0);
       const candidates = [rawParse.headers, ...rawParse.rows.slice(0, 19)];
       let bestIdx = 0, bestScore = _scoreHeaderRow(candidates[0]);
       for (let i = 1; i < candidates.length; i++) {
@@ -336,7 +339,7 @@ function _applyEncoding(buf, encKey, filename, updateCols) {
     if (autoLbl) autoLbl.style.display = startRow > 0 ? '' : 'none';
   }
 
-  const csv = parseCSV(text, startRow);
+  const csv = parse(startRow);
   if (!csv.headers.length) { toast(t('toast.read_error'), 'error'); return; }
   setState({ csv, _rawBuf: buf, _detectedEncoding: encKey });
   if (updateCols) {
@@ -452,50 +455,18 @@ function loadFile(file) {
       try { result = await parseXLSX(buf); }
       catch (err) { toast(err.message || t('toast.read_error'), 'error'); return; }
 
-      const { headers, rows, sep, sheetName } = result;
-      const csv = { headers, rows, sep };
-      if (!headers.length) { toast(t('toast.read_error'), 'error'); return; }
-
-      // Detección de columnas — misma lógica que _applyEncoding(updateCols=true)
-      const hdrT = headers.map(h => h.trim());
-      const autoI = hdrT.findIndex(h => /email|mail|correo/i.test(h));
-      const colIdx = autoI >= 0 ? autoI : 0;
-      const _hasData = i => i >= 0 && rows.some(r => (r[i] || '').trim());
-      const nIdx  = hdrT.findIndex(h => /^nombres?$|^first.?names?$|^names?$/i.test(h));
-      const aIdx  = hdrT.findIndex(h => /^apellidos?$|^last.?names?$|^surnames?$/i.test(h));
-      const eIdx  = hdrT.findIndex(h => /empresa[s]?|raz[oó]n\s*(?:de\s*)?social|nombre.{0,20}fant[aá]s[ií]a?|compan(?:y|ies?)(?:\s*name)?|business(?:\s*name)?|\borganiz|\bnegocio/i.test(h));
-      const tIdx  = hdrT.findIndex(h => /^tel[eé]?f?|^phone|^cel|whatsapp/i.test(h));
-      const pIdx  = hdrT.findIndex(h => /^pa[ií]s(\b|\s|$)|^country(\b|\s|$)/i.test(h));
-      const _g = i => _hasData(i) ? i : -1;
-      setState({
-        csv, filename: file.name, selectedColumns: null, selectedColumnNames: null,
-        csvStartRow: 0, _rawBuf: null, _detectedEncoding: null,
-        colIdx, emailColName: headers[colIdx] || null,
-        confirmedNombreIdx:        _g(nIdx),
-        confirmedApellidoIdx:      _g(aIdx),
-        confirmedEmpresaIdx:       _g(eIdx),
-        confirmedTelIdx:           _g(tIdx),
-        confirmedPaisIdx:          _g(pIdx),
-        confirmedNombreColName:    _g(nIdx)  >= 0 ? headers[nIdx]  : null,
-        confirmedApellidoColName:  _g(aIdx)  >= 0 ? headers[aIdx]  : null,
-        confirmedEmpresaColName:   _g(eIdx)  >= 0 ? headers[eIdx]  : null,
-        confirmedTelColName:       _g(tIdx)  >= 0 ? headers[tIdx]  : null,
-        confirmedPaisColName:      _g(pIdx)  >= 0 ? headers[pIdx]  : null,
-      });
+      const { grid, sheetName } = result;
+      setState({ filename: file.name, selectedColumns: null, selectedColumnNames: null, csvStartRow: 0 });
+      const csv = _applyEncoding(grid, 'utf-8', file.name, true);
+      if (!csv) return;
 
       // Encoding selector: no aplica para XLSX
       const encSel = $('encsel');
       if (encSel) { encSel.value = 'utf-8'; encSel.disabled = true; }
-      const frv = $('from-row-val');
-      if (frv) frv.value = 1;
-      const autoLbl = $('from-row-auto');
-      if (autoLbl) autoLbl.style.display = 'none';
-
       $('fchip').textContent = file.name;
       show('cfg1'); hide('dz');
-      _renderCsvPreview(csv);
       _checkFilenameMatch(file.name);
-      toast(t('import.rows_loaded_xlsx', rows.length, headers.length, sheetName));
+      toast(t('import.rows_loaded_xlsx', csv.rows.length, csv.headers.length, sheetName));
       return;
     }
 

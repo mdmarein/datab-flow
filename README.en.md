@@ -187,7 +187,7 @@ Drag your CSV, TSV or XLSX file onto the screen (or click to browse). The app au
 - The separator (comma `,`, semicolon `;` or tab `\t`) — for CSV/TSV
 - Which column contains the emails, and which row is the header
 
-For **XLSX** files: only the first sheet is read. Formulas show their cached value. Date-formatted cells appear as Excel serial numbers (they can be reformatted using the Editor included in the app).
+For **XLSX** files: the first visible sheet is read. Formulas show their cached value, and dates and times are shown as `dd/mm/yyyy` and `HH:MM`.
 
 ### Step B — Field selection
 

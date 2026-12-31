@@ -80,12 +80,60 @@ async function _extract(buf, { localOffset, compressedSize, method }) {
 
 const _td = new TextDecoder();
 
+const _xml = text => new DOMParser().parseFromString(text, 'application/xml');
+
 // ── XLSX: shared strings ────────────────────────────────────────
 function _parseSharedStrings(xml) {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  return [...doc.querySelectorAll('si')].map(si =>
-    [...si.querySelectorAll('t')].map(t => t.textContent).join('')
-  );
+  return [..._xml(xml).querySelectorAll('si')].map(si => {
+    const phonetic = new Set(si.querySelectorAll('rPh t')); // guía de lectura, no es parte del texto
+    return [...si.querySelectorAll('t')].filter(t => !phonetic.has(t)).map(t => t.textContent).join('');
+  });
+}
+
+// ── XLSX: formatos de fecha y hora ─────────────────────────────
+function _formatKind(id, code = '') {
+  if ((id >= 14 && id <= 17) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58)) return 'date';
+  if ((id >= 18 && id <= 21) || (id >= 45 && id <= 47)) return 'time';
+  if (id === 22) return 'datetime';
+  // Sin textos literales ni [colores]; [h], [m] y [s] son duraciones
+  const bare = code.replace(/"[^"]*"|\\.|_.|\*.|\[(?![hms]+\])[^\]]*\]/gi, '').toLowerCase();
+  if (bare.includes('general')) return null;
+  const time = /[hs]/.test(bare);
+  const date = /[yd]/.test(bare) || (!time && bare.includes('m'));
+  if (date && time) return 'datetime';
+  return date ? 'date' : time ? 'time' : null;
+}
+
+// Estilo de celda (índice en cellXfs) → 'date' | 'time' | 'datetime' | null
+function _parseStyles(xml) {
+  const doc = _xml(xml);
+  const codes = new Map([...doc.querySelectorAll('numFmt')]
+    .map(f => [+f.getAttribute('numFmtId'), f.getAttribute('formatCode') || '']));
+  return [...doc.querySelectorAll('cellXfs xf')].map(xf => {
+    const id = +xf.getAttribute('numFmtId');
+    return _formatKind(id, codes.get(id));
+  });
+}
+
+const _pad = n => String(n).padStart(2, '0');
+
+// Número de serie de Excel → dd/mm/aaaa, HH:MM(:SS) o ambos
+function _formatSerial(serial, kind, date1904) {
+  const total = Math.round(serial * 86400);
+  const days = Math.floor(total / 86400), secs = total % 86400;
+  const clock = hours => `${_pad(hours)}:${_pad(Math.floor(secs / 60) % 60)}${secs % 60 ? ':' + _pad(secs % 60) : ''}`;
+  if (kind === 'time') return clock(Math.floor(total / 3600)); // conserva duraciones de más de 24 h
+  // Excel cuenta un 29/02/1900 que no existió
+  const offset = date1904 ? days + 1462 : days < 60 ? days + 1 : days;
+  const d = new Date(Date.UTC(1899, 11, 30) + offset * 86400000);
+  const date = `${_pad(d.getUTCDate())}/${_pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  return kind === 'datetime' ? `${date} ${clock(Math.floor(secs / 3600))}` : date;
+}
+
+// Sin notación científica ni restos de coma flotante. Los enteros largos no se tocan.
+function _formatNumber(raw) {
+  if (!/[.eE]/.test(raw) || !Number.isFinite(Number(raw))) return raw;
+  return Number(raw).toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 15 });
 }
 
 // ── XLSX: columna letra → índice (A→0, Z→25, AA→26…) ──────────
@@ -95,48 +143,42 @@ function _colIdx(letters) {
   return n - 1;
 }
 
+function _cellValue(c, { shared, styles, date1904 }) {
+  const t = c.getAttribute('t') || '';
+  if (t === 'inlineStr') return [...c.querySelectorAll('is t')].map(n => n.textContent).join('');
+  const v = c.querySelector('v');
+  if (!v) return '';
+  const raw = v.textContent;
+  if (t === 's') return shared[parseInt(raw, 10)] ?? '';
+  if (t === 'b') return raw === '1' ? 'TRUE' : 'FALSE';
+  if (t === 'str' || t === 'e') return raw;
+  const kind = styles[+c.getAttribute('s')];
+  return kind && Number(raw) >= 0 ? _formatSerial(Number(raw), kind, date1904) : _formatNumber(raw);
+}
+
 // ── XLSX: parsear sheet XML → grilla 2D ────────────────────────
-function _parseSheet(xml, shared) {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  let maxRow = 0, maxCol = 0;
-
-  // Primera pasada: recolectar datos y dimensiones
+function _parseSheet(xml, context) {
+  // Primera pasada: celdas con valor. La referencia es opcional: sin ella, sigue a la anterior
   const cells = [];
-  for (const c of doc.querySelectorAll('c')) {
-    const ref = c.getAttribute('r');
-    if (!ref) continue;
-    const m = ref.match(/^([A-Z]+)(\d+)$/);
-    if (!m) continue;
-    const col = _colIdx(m[1]);
-    const row = parseInt(m[2], 10) - 1; // 0-based
-    if (row > maxRow) maxRow = row;
-    if (col > maxCol) maxCol = col;
-
-    const t  = c.getAttribute('t') || '';
-    let value = '';
-    if (t === 's') {
-      // Shared string — el value es un índice
-      const v = c.querySelector('v');
-      if (v) value = shared[parseInt(v.textContent, 10)] ?? '';
-    } else if (t === 'inlineStr') {
-      const v = c.querySelector('is t');
-      if (v) value = v.textContent;
-    } else if (t === 'b') {
-      const v = c.querySelector('v');
-      value = v ? (v.textContent === '1' ? 'TRUE' : 'FALSE') : '';
-    } else {
-      // Número, resultado de fórmula, fecha serial, etc.
-      const v = c.querySelector('v');
-      if (v) value = v.textContent;
+  let row = -1, maxRow = 0, maxCol = 0;
+  for (const r of _xml(xml).querySelectorAll('row')) {
+    row = r.getAttribute('r') ? parseInt(r.getAttribute('r'), 10) - 1 : row + 1;
+    let col = -1;
+    for (const c of r.querySelectorAll('c')) {
+      const ref = c.getAttribute('r')?.match(/^([A-Z]+)\d+$/);
+      col = ref ? _colIdx(ref[1]) : col + 1;
+      const value = _cellValue(c, context);
+      if (value === '') continue; // celdas con formato y sin dato no agregan filas ni columnas
+      if (row > maxRow) maxRow = row;
+      if (col > maxCol) maxCol = col;
+      cells.push({ row, col, value });
     }
-    cells.push({ row, col, value });
   }
 
   if (cells.length === 0) return [];
 
   // Construir grilla
-  const numCols = maxCol + 1;
-  const grid = Array.from({ length: maxRow + 1 }, () => new Array(numCols).fill(''));
+  const grid = Array.from({ length: maxRow + 1 }, () => new Array(maxCol + 1).fill(''));
   for (const { row, col, value } of cells) grid[row][col] = value;
   return grid;
 }
@@ -153,39 +195,38 @@ export async function parseXLSX(arrayBuffer) {
   }
 
   const entries = _parseCentralDirectory(arrayBuffer);
+  const read = async pattern => {
+    const key = [...entries.keys()].find(k => pattern.test(k));
+    return key ? _td.decode(await _extract(arrayBuffer, entries.get(key))) : null;
+  };
 
-  // Shared strings (puede no existir si el archivo no tiene strings compartidas)
-  let shared = [];
-  const ssKey = [...entries.keys()].find(k => /xl\/sharedStrings\.xml$/i.test(k));
-  if (ssKey) {
-    const bytes = await _extract(arrayBuffer, entries.get(ssKey));
-    shared = _parseSharedStrings(_td.decode(bytes));
-  }
+  const sharedXml = await read(/xl\/sharedStrings\.xml$/i);
+  const stylesXml = await read(/xl\/styles\.xml$/i);
+  const bookXml   = await read(/xl\/workbook\.xml$/i);
+  const relsXml   = await read(/xl\/_rels\/workbook\.xml\.rels$/i);
 
-  // Primera hoja (sheet1.xml o la primera que encuentre)
-  const sheetKey = [...entries.keys()].find(k => /xl\/worksheets\/sheet1\.xml$/i.test(k))
+  // Primera hoja visible según el orden del libro, no según el nombre del archivo
+  const book   = bookXml ? _xml(bookXml) : null;
+  const sheets = book ? [...book.querySelectorAll('sheet')] : [];
+  const first  = sheets.find(s => !/hidden/i.test(s.getAttribute('state') || '')) || sheets[0];
+  const rel    = relsXml && first && [..._xml(relsXml).querySelectorAll('Relationship')]
+    .find(r => r.getAttribute('Id') === first.getAttribute('r:id'));
+  const target = rel ? rel.getAttribute('Target').replace(/^\//, '').replace(/^(?!xl\/)/, 'xl/') : null;
+
+  const sheetKey = (target && entries.has(target) && target)
+    || [...entries.keys()].find(k => /xl\/worksheets\/sheet1\.xml$/i.test(k))
     || [...entries.keys()].find(k => /xl\/worksheets\/sheet\d+\.xml$/i.test(k));
   if (!sheetKey) throw new Error('No se encontró ninguna hoja de datos en el archivo XLSX');
 
-  const sheetBytes = await _extract(arrayBuffer, entries.get(sheetKey));
-  const grid = _parseSheet(_td.decode(sheetBytes), shared);
-
+  const grid = _parseSheet(_td.decode(await _extract(arrayBuffer, entries.get(sheetKey))), {
+    shared:   sharedXml ? _parseSharedStrings(sharedXml) : [],
+    styles:   stylesXml ? _parseStyles(stylesXml) : [],
+    date1904: /^(1|true)$/.test(book?.querySelector('workbookPr')?.getAttribute('date1904') || ''),
+  });
   if (grid.length === 0) throw new Error('La hoja XLSX está vacía o no tiene datos');
 
-  // Nombre de la hoja (no crítico si falla)
-  let sheetName = 'Hoja1';
-  const wbKey = [...entries.keys()].find(k => /xl\/workbook\.xml$/i.test(k));
-  if (wbKey) {
-    try {
-      const wbBytes = await _extract(arrayBuffer, entries.get(wbKey));
-      const wbDoc = new DOMParser().parseFromString(_td.decode(wbBytes), 'application/xml');
-      const s = wbDoc.querySelector('sheet');
-      if (s) sheetName = s.getAttribute('name') || sheetName;
-    } catch { /* no crítico */ }
-  }
+  const headers = grid[0].map(h => h.trim());
+  const rows    = grid.slice(1);
 
-  const headers = grid[0].map(h => String(h ?? '').trim());
-  const rows    = grid.slice(1).map(row => row.map(v => String(v ?? '')));
-
-  return { headers, rows, sep: ',', sheetName };
+  return { headers, rows, sep: ',', sheetName: first?.getAttribute('name') || 'Hoja1', grid };
 }

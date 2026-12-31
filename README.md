@@ -187,7 +187,7 @@ Arrastrá tu archivo CSV, TSV o XLSX a la pantalla (o hacé clic para buscarlo).
 - El separador (coma `,`, punto y coma `;` o tabulación `\t`) — para CSV/TSV
 - Qué columna contiene los emails, y qué fila es el header
 
-Para archivos **XLSX**: se lee la primera hoja. Las fórmulas muestran el valor cacheado. Los formatos de fecha aparecen como número serial de Excel (se pueden reformatear con el Editor incluido en la app).
+Para archivos **XLSX**: se lee la primera hoja visible. Las fórmulas muestran el valor cacheado, y las fechas y horas se muestran como `dd/mm/aaaa` y `HH:MM`.
 
 ### Paso B — Selección de campos
 
