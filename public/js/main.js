@@ -26,7 +26,7 @@ import { remapColumnState } from './modules/columns.js';
 import { createMatcher, normalizeTerm } from './modules/homol-match.js';
 import { listEmptyColumns, fillEmpty } from './modules/empty-detect.js';
 import { renderEmptyStep } from './ui/empty-step.js';
-import { buildCountryMaps, detectCountryFromEmail, detectCountryFromPhone, resolveFromColumn, formatPhone } from './modules/country.js';
+import { buildCountryMaps, detectCountryFromEmail, detectCountryFromPhone, resolveFromColumn, formatPhone, phoneIssue, isInternational } from './modules/country.js';
 import { renderStep3, renderStep4, renderStep5, renderStep6, renderStep7, renderStep7NoEmpresa, renderStep8, renderStep8ColSelector, renderStep9, renderStep9Progress, renderStep9ProgressThinking, renderStep10, renderStep10OllamaStatus, renderStep10Progress, renderStep11, renderStep11Progress, renderSummary, renderTestPatternPanel, resetStep8Filter, renderFieldSelect, renderFlowSelect, renderAnalysis, setHomoLibEditorOpen, setTagLibEditorOpen, renderC10ResultsOnly, updateC10ResultRow } from './ui/steps.js';
 import { groupTagResults, buildTagValue } from './modules/tags.js';
 import { checkOllamaAvailable, extractNameParts, analyzeFieldValues, callAI } from './modules/ai.js';
@@ -1975,6 +1975,17 @@ function _normHeader(h) {
   return h.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
+// '' = no tocar los números sin prefijo
+const PHONE_DEFAULT_KEY = 'datab-phone-country';
+const _phoneDefault = () => localStorage.getItem(PHONE_DEFAULT_KEY) ?? 'AR';
+
+function _setPhoneDefault(iso2) {
+  localStorage.setItem(PHONE_DEFAULT_KEY, iso2);
+  const { paisIdx, telIdx } = getState();
+  _runStep8Analysis(paisIdx, telIdx);
+  _reRenderStep8();
+}
+
 function _runStep8Analysis(paisIdx, telIdx) {
   const { csv, colIdx, dupExcluded, testExcluded, countryData, valItems, domItems } = getState();
   buildCountryMaps(countryData);
@@ -2013,19 +2024,25 @@ function _runStep8Analysis(paisIdx, telIdx) {
       if (country) source = 'phone';
     }
 
+    // País por defecto: solo para números locales sin otra pista. No completa la columna País
+    const issue = phoneIssue(phone);
+    if (!country && phone && !issue && !isInternational(phone)) {
+      country = countryData.find(c => c.iso2 === _phoneDefault()) || null;
+      if (country) source = 'default';
+    }
+
     // Bug 2 fix: saltar filas sin nada relevante para el paso 8
     if (!phone && !originalPais && !country) return;
 
-    const formattedPhone = country && phone ? formatPhone(phone, country) : phone;
-    const willChangePais = paisIdx >= 0 && !originalPais && !!country;
-    const willChangeTel  = telIdx  >= 0 && !!phone && !!country && formattedPhone !== phone;
-    const _pd = phone.replace(/\D/g, '').length;
-    const phoneInvalid   = !!phone && (_pd <= 5 || _pd >= 16);
+    const formattedPhone = phone ? formatPhone(phone, country) : phone;
+    const willChangePais = paisIdx >= 0 && !originalPais && !!country && source !== 'default';
+    const willChangeTel  = telIdx  >= 0 && !!phone && !issue && formattedPhone !== phone;
+    const phoneInvalid   = !!issue; // para revisar: se conserva tal cual
 
     step8Items.push({
       rowIdx: ri, email, phone, country, source,
       originalPais, formattedPhone, willChangePais, willChangeTel,
-      manualPhone: null, phoneInvalid,
+      manualPhone: null, phoneInvalid, issue,
       checked: willChangePais || willChangeTel,
     });
   });
@@ -2035,9 +2052,9 @@ function _runStep8Analysis(paisIdx, telIdx) {
 }
 
 function _recomputeStep8Item(item, country, iso2, paisIdx, telIdx) {
-  const formattedPhone = country && item.phone ? formatPhone(item.phone, country) : item.phone;
+  const formattedPhone = item.phone ? formatPhone(item.phone, country) : item.phone;
   const willChangePais = paisIdx >= 0 && !item.originalPais && !!country;
-  const willChangeTel  = telIdx  >= 0 && !!item.phone && !!country && formattedPhone !== item.phone;
+  const willChangeTel  = telIdx  >= 0 && !!item.phone && !item.phoneInvalid && formattedPhone !== item.phone;
   // Preservar manualPhone: solo resetear si el teléfono ya no es inválido y no hay corrección pendiente
   const manualPhone = item.phoneInvalid ? item.manualPhone : null;
   return { ...item, country, source: iso2 ? 'manual' : null,
@@ -2094,6 +2111,8 @@ function _reRenderStep8() {
   const { step8Items, countryData, paisIdx, telIdx } = getState();
   renderStep8({
     step8Items, countryData, paisIdx, telIdx,
+    phoneDefault: _phoneDefault(),
+    onDefaultCountry: _setPhoneDefault,
     onCountryChange: (ri, iso2) => { _handleStep8CountryChange(ri, iso2); _reRenderStep8(); },
     onCheckChange:   (ri, chk)  => { _handleStep8CheckChange(ri, chk);   _reRenderStep8(); },
     onCheckAll:      chk        => { _handleStep8CheckAll(chk);           _reRenderStep8(); },

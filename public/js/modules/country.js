@@ -52,6 +52,10 @@ export function detectCountryFromEmail(email) {
   const parts  = domain.split('.');
   const last   = parts[parts.length - 1];
 
+  // ".co" solo es genérico como dominio suelto; ".com.co" es Colombia
+  if (parts.length >= 3 && last === 'co' && /^(com|net|org|edu|gov)$/.test(parts[parts.length - 2])) {
+    return _tldMap.co || null;
+  }
   // TLD no genérico de 1 segmento (ej: .ar, .br, .mx)
   if (parts.length >= 2 && !GENERIC_TLDS.has(last) && _tldMap[last]) {
     return _tldMap[last];
@@ -69,9 +73,9 @@ export function detectCountryFromEmail(email) {
  * Busca el prefijo internacional más largo que coincida con los primeros dígitos.
  */
 export function detectCountryFromPhone(rawPhone) {
-  if (!rawPhone?.trim()) return null;
+  // Solo un número internacional dice de qué país es: "1138865717" no es de Estados Unidos
+  if (!isInternational(rawPhone)) return null;
   let digits = rawPhone.replace(/\D/g, '');
-  // Quitar prefijos de marcación internacional
   if (digits.startsWith('00')) digits = digits.slice(2);
   if (digits.length < 6) return null;
   for (const { prefix, country } of _phoneMap) {
@@ -80,27 +84,55 @@ export function detectCountryFromPhone(rawPhone) {
   return null;
 }
 
+export const isInternational = rawPhone => /^\s*(\+|00)/.test(rawPhone || '');
+
 /**
- * Formatear número de teléfono con código de país internacional.
- * Retorna el teléfono en formato +[callingCode][número] o el original si no aplica.
- *
- * Reglas de normalización:
- *   1. Solo dígitos
- *   2. Si empieza con '00' → quitar '00' (formato europeo)
- *   3. Si ya empieza con el callingCode → agregar '+' y listo
- *   4. Si empieza con '0' → quitar '0' (marcación local)
- *   5. Concatenar: '+' + callingCode + digitsLimpios
+ * Motivo por el que un teléfono no se puede convertir solo, o null.
+ * 'multiple' | 'extension' | 'text' | 'short' | 'long'
+ */
+export function phoneIssue(rawPhone) {
+  const s = String(rawPhone || '').trim();
+  if (!s) return null;
+  const parts = s.split(/[\/;|,]|\s[yo]\s/i).filter(p => p.replace(/\D/g, '').length >= 6);
+  if (parts.length > 1) return 'multiple';
+  if (/(int|interno|ext|x)\.?\s*\d+\s*$/i.test(s)) return 'extension';
+  if (/\p{L}/u.test(s)) return 'text';
+  const digits = s.replace(/\D/g, '').length;
+  if (digits <= 5) return 'short';
+  return digits >= 16 ? 'long' : null;
+}
+
+// Desde este largo, un número que empieza con el código de país ya lo incluye
+const PREFIXED_LENGTH = { AR: 12, BR: 12, MX: 12 };
+
+// Celular argentino escrito "área 15 número": internacional es 9 + área + número
+function _argentine(national) {
+  if (national.startsWith('15') && national.length === 10) return null; // falta el área
+  if (national.length !== 12) return national;
+  const at = national.startsWith('11') ? [2] : [3, 4];
+  const area = at.find(n => national.slice(n, n + 2) === '15');
+  return area ? '9' + national.slice(0, area) + national.slice(area + 2) : national;
+}
+
+/**
+ * Formatear en formato +[callingCode][número].
+ * Devuelve el original cuando no puede hacerlo sin adivinar.
  */
 export function formatPhone(rawPhone, country) {
-  if (!country?.callingCode || !rawPhone?.trim()) return rawPhone;
+  if (!rawPhone?.trim() || phoneIssue(rawPhone)) return rawPhone;
   let digits = rawPhone.replace(/\D/g, '');
-  if (!digits) return rawPhone;
-  const code = country.callingCode;
-
+  const international = isInternational(rawPhone);
   if (digits.startsWith('00')) digits = digits.slice(2);
-  if (digits.startsWith(code)) return '+' + digits;
-  if (digits.startsWith('0'))  digits = digits.slice(1);
-  return '+' + code + digits;
+  const code = country?.callingCode;
+  // Un "+" escrito manda, aunque el email sea de otro país
+  if (international && !(code && digits.startsWith(code))) return '+' + digits;
+  if (!code) return rawPhone;
+
+  const prefixed = international || (digits.startsWith(code) && digits.length >= (PREFIXED_LENGTH[country.iso2] || 11));
+  let national = prefixed ? digits.slice(code.length) : digits;
+  if (country.iso2 !== 'IT') national = national.replace(/^0/, ''); // Italia conserva el 0
+  if (country.iso2 === 'AR') national = _argentine(national);
+  return national === null ? rawPhone : '+' + code + national;
 }
 
 /** Encontrar el país más frecuente en un array de step8Items */

@@ -6,7 +6,7 @@
 
 **Cleaning | Transformation | Governance**
 
-![version](https://img.shields.io/badge/version-2.1.2-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
+![version](https://img.shields.io/badge/version-2.1.3-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
 
 **Versión en español:** [README.md](README.md)
 
@@ -256,6 +256,8 @@ Normalizes the company field: detects empty values, cleans up "junk" entries (`n
 ### Country and phone
 
 Detects the contact's country from the email domain or the country field, and formats phone numbers to the international standard (e.g. `+54 9 11 1234-5678`). If either column is not auto-detected (or was unassigned in Step B), the module shows an inline selector to choose it or skip it without leaving the step.
+
+For numbers without a prefix that neither the email nor the Country column can place, pick a **default country** (Argentina at first) or **Leave as is**; the choice is remembered. A number with `+` keeps its prefix, Argentine mobiles written with `15` become `+549…`, and numbers that cannot be converted without guessing (two numbers, extension, text, too short or long) are kept and flagged for review.
 
 ### Field homologation
 

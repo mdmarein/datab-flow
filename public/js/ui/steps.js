@@ -1254,7 +1254,7 @@ export function renderStep8ColSelector(headers, onConfirm, preselPaisIdx = -1, p
 /**
  * Tabla de revisión: muestra antes/después por fila, con checkboxes y selectores editables.
  */
-export function renderStep8({ step8Items, countryData, paisIdx, telIdx, onCountryChange, onCheckChange, onCheckAll, onPhoneChange, onFilterChange }) {
+export function renderStep8({ step8Items, countryData, paisIdx, telIdx, onCountryChange, onCheckChange, onCheckAll, onPhoneChange, onFilterChange, phoneDefault = '', onDefaultCountry }) {
   const panel = $('step8-panel');
   if (!panel) return;
   const _s8ScrollSaved = panel.querySelector('#s8-scroll > div')?.scrollTop || 0;
@@ -1315,8 +1315,20 @@ export function renderStep8({ step8Items, countryData, paisIdx, telIdx, onCountr
   const si8 = $('si8');
   if (si8) si8.innerHTML = t('country.sel_of', checkedCnt, willChange.length);
 
+  const defaultBar = hasTel ? `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:10px 14px;background:var(--s2);border:1px solid var(--border);border-radius:var(--rs);flex-wrap:wrap">
+      <span style="font-size:11px;color:var(--t1)">${t('phone.default_label')}</span>
+      <select id="s8-default" style="min-width:190px;font-size:11px">
+        <option value="">${t('phone.default_none')}</option>
+        ${countryData.map(c => `<option value="${c.iso2}"${phoneDefault === c.iso2 ? ' selected' : ''}>${esc(c.nameEs)} +${c.callingCode}</option>`).join('')}
+      </select>
+      <span style="font-size:11px;color:var(--t2)">${t('phone.default_hint')}</span>
+    </div>` : '';
+  const wireDefault = () => $('s8-default')?.addEventListener('change', e => onDefaultCountry?.(e.target.value));
+
   if (!step8Items.length) {
-    panel.innerHTML = `<div class="sum-box" style="color:var(--t2)">${t('empty.no_filter')}</div>`;
+    panel.innerHTML = `${defaultBar}<div class="sum-box" style="color:var(--t2)">${t('empty.no_filter')}</div>`;
+    wireDefault();
     return;
   }
 
@@ -1340,6 +1352,7 @@ export function renderStep8({ step8Items, countryData, paisIdx, telIdx, onCountr
   const someChecked = willChange.some(i => i.checked);
 
   panel.innerHTML = `
+    ${defaultBar}
     ${unresolved.length > 0 ? `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:10px 14px;background:var(--s2);border:1px solid var(--border);border-radius:var(--rs);flex-wrap:wrap">
       <span style="font-size:11px;color:var(--t2)">${t('country.apply_unresolved')}</span>
@@ -1393,6 +1406,7 @@ export function renderStep8({ step8Items, countryData, paisIdx, telIdx, onCountr
 
   if (_s8ScrollSaved) { const sd = panel.querySelector('#s8-scroll > div'); if (sd) sd.scrollTop = _s8ScrollSaved; }
 
+  wireDefault();
   $('s8-all')?.addEventListener('click', () => onCheckAll?.(true));
   $('s8-none')?.addEventListener('click', () => onCheckAll?.(false));
 
@@ -1443,7 +1457,7 @@ export function renderStep8({ step8Items, countryData, paisIdx, telIdx, onCountr
 }
 
 function _renderStep8Row(item, countryOptsNoSel, hasTel) {
-  const srcLabel = { email: '📧 email', phone: '📱 tel.', column: '📋 col.', manual: '✍️ manual' }[item.source] || '—';
+  const srcLabel = { email: '📧 email', phone: '📱 tel.', column: '📋 col.', manual: '✍️ manual', default: `⚙ ${t('phone.source_default')}` }[item.source] || '—';
   const srcStyle = item.source === 'manual'
     ? 'background:rgba(255,165,0,.12);color:var(--warn)'
     : item.source === 'column'
@@ -1452,7 +1466,7 @@ function _renderStep8Row(item, countryOptsNoSel, hasTel) {
   const srcBadge = `<span class="tag" style="font-size:9px;padding:2px 6px;${srcStyle}">${srcLabel}</span>`;
 
   const isUnresolved = !item.country;
-  const cbDisabled   = isUnresolved;
+  const cbDisabled   = isUnresolved && !item.willChangeTel && !item.phoneInvalid;
 
   // Selector de país — siempre visible en todos los casos
   // Color: naranja (--fmt) si fue auto-detectado; gris tenue si ya venía de la columna; warn si sin resolver
@@ -1487,13 +1501,14 @@ function _renderStep8Row(item, countryOptsNoSel, hasTel) {
       telCell = `<td>
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
           <span class="mono" style="font-size:11px;white-space:nowrap;color:var(--red)">⚠ ${esc(item.phone || '—')}</span>
+          <span style="font-size:10px;color:var(--t2)">${item.issue ? t(`phone.issue_${item.issue}`) : ''}</span>
           <span class="arr" style="color:var(--t0)">→</span>
           <input class="ei s8-tel-input"
             data-ri="${item.rowIdx}"
             data-orig=""
             value="${esc(displayVal)}"
             style="${inputStyle}"
-            placeholder="${t('country.enter_num_ph')}">
+            placeholder="${t('phone.keep_ph')}">
         </div>
       </td>`;
     } else if (item.willChangeTel) {

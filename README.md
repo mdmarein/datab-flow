@@ -6,7 +6,7 @@
 
 **Cleaning | Transformation | Governance**
 
-![version](https://img.shields.io/badge/version-2.1.2-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
+![version](https://img.shields.io/badge/version-2.1.3-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
 
 **English version:** [README.en.md](README.en.md)
 
@@ -256,6 +256,8 @@ Normaliza el campo de empresa: detecta valores vacíos, limpia entradas "basura"
 ### País y teléfono
 
 Detecta el país del contacto a partir del dominio del email o el campo de país, y formatea los números al estándar internacional (ej: `+54 9 11 1234-5678`). Si alguna de las dos columnas no se detecta automáticamente (o fue des-asignada en el Paso B), el módulo muestra un selector para elegirla o descartarla sin salir del paso.
+
+Para los números sin prefijo que el email y la columna País no permiten ubicar, elegís un **país por defecto** (Argentina al principio) o **No tocar**; la elección se recuerda. Un número con `+` conserva su prefijo, los celulares argentinos con `15` pasan a `+549…`, y los que no se pueden convertir sin adivinar (dos números, interno, texto, muy cortos o largos) se conservan y quedan marcados para revisar.
 
 ### Homologación de campos
 

@@ -172,17 +172,6 @@ export function downloadText(content, filename, mime = 'text/csv;charset=utf-8;'
   URL.revokeObjectURL(url);
 }
 
-// ── Formateo de teléfono (inline para no importar country.js) ──
-function _fmtPhone(rawPhone, callingCode) {
-  if (!callingCode || !rawPhone?.trim()) return rawPhone;
-  let d = rawPhone.replace(/\D/g, '');
-  if (!d) return rawPhone;
-  if (d.startsWith('00')) d = d.slice(2);
-  if (d.startsWith(callingCode)) return '+' + d;
-  if (d.startsWith('0')) d = d.slice(1);
-  return '+' + callingCode + d;
-}
-
 // ── Construir filas finales del CSV ──────────────────────────
 export function buildFinalRows(csv, colIdx, valItems, domItems, dupExcluded,
   testExcluded = new Set(), empresaIdx = -1, companyNorms = [],
@@ -255,21 +244,15 @@ export function buildFinalRows(csv, colIdx, valItems, domItems, dupExcluded,
 
     // Aplicar país y teléfono (paso 8) — solo si el usuario lo dejó chequeado
     const item8 = step8Map.get(ri);
-    if (item8?.checked && item8?.country) {
-      if (paisIdx >= 0 && !r[paisIdx]?.trim()) {
+    if (item8?.checked) {
+      if (paisIdx >= 0 && item8.willChangePais && !r[paisIdx]?.trim()) {
         r[paisIdx] = item8.country.nameEs;
         changeTypes.push('País');
       }
       if (telIdx >= 0 && r[telIdx]?.trim()) {
-        if (item8.phoneInvalid) {
-          // Inválido: vaciar por defecto; usar corrección manual si el usuario la ingresó
-          r[telIdx] = (item8.manualPhone != null && item8.manualPhone !== '') ? item8.manualPhone : '';
-          changeTypes.push('Teléfono');
-        } else {
-          const target = (item8.manualPhone != null ? item8.manualPhone : item8.formattedPhone)
-            || _fmtPhone(r[telIdx], item8.country.callingCode);
-          if (target && target !== r[telIdx]) { r[telIdx] = target; changeTypes.push('Teléfono'); }
-        }
+        // Nunca se vacía: sin corrección manual, uno para revisar queda como estaba
+        const target = item8.manualPhone || (item8.phoneInvalid ? '' : item8.formattedPhone);
+        if (target && target !== r[telIdx]) { r[telIdx] = target; changeTypes.push('Teléfono'); }
       }
     }
 
