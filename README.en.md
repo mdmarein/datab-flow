@@ -6,7 +6,7 @@
 
 **Cleaning | Transformation | Governance**
 
-![version](https://img.shields.io/badge/version-2.0.0-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
+![version](https://img.shields.io/badge/version-2.1.0-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
 
 **Versión en español:** [README.md](README.md)
 
@@ -31,7 +31,8 @@ Take a CSV, TSV or XLSX file with emails (and optionally first name, last name, 
 - Removes duplicates with configurable strategies
 - Detects and removes test/fake rows
 - Normalizes company, country, phone and custom fields
-- Homologates any text field (job title, industry, etc.) by grouping variants with AI
+- Detects which columns are worth homologating and unifies their variants (job title, industry, meeting times, etc.) with reusable libraries and, optionally, AI
+- Fills blank cells, letting you pick columns, value and rows with a live preview
 - Tags rows by a field's value, with a reusable library and AI suggestions
 - Completes first/last names using AI (local or via API)
 - Spreadsheet-style file editor, in a separate window, live-synced with the wizard (supports CSV, TSV and XLSX)
@@ -140,8 +141,8 @@ You can create a desktop shortcut with an icon to open DataB Flow with a double-
 4. **First time:** right-click the icon → **Open** (macOS asks for confirmation once)
 5. **After that:** just double-click
 
-> The app starts the server automatically and opens your browser at `http://localhost:3000`.  
-> If the server is already running, it just opens the browser.
+> The app starts the server and opens your browser at `http://localhost:3000`.  
+> If the server was already running, it restarts it without opening another tab. If you had closed the tab, go to that address manually.
 
 #### Windows — Create a shortcut
 
@@ -194,7 +195,7 @@ Choose which columns from the original file to keep in the output file. You can 
 
 ### Step C — File analysis
 
-A preview diagnostic: how many rows have email issues, duplicates, keyword matches, empty fields, homologable values, detected tag columns, etc. Helps you decide which modules to enable.
+A preview diagnostic: how many rows have email issues, duplicates, keyword matches, tag columns, etc. For **Homologation** and **Blanks** it also shows which columns are worth reviewing, with examples. Helps you decide which modules to enable.
 
 ### Step D — Flow selection
 
@@ -258,11 +259,32 @@ Detects the contact's country from the email domain or the country field, and fo
 
 ### Field homologation
 
-Normalizes the values of any field (job title, industry, customer type, etc.) by grouping variants of the same concept into a single canonical value, using a reusable value → canonical library.
+Unifies the values of a field (job title, industry, type, meeting time, etc.) into a single canonical value, using a reusable library of canonical values + variants.
 
-Example: `CEO`, `Director Ejecutivo`, `Director General` → `Director`
+Example: `12:30`, `12:30hs..`, `12:30s` → `2DA`
 
-Two-step flow: **Apply variants** (exact/advanced matching against the library, free) and **AI** (homologates whatever didn't match). You can generate the library automatically with AI from the field's unique values, or build it by hand. Rows with no real value (empty field) are never sent to the AI.
+**Recommended columns** (★): those with near-identical values (capitalization, punctuation, plural, gender, typos, times) or a known category name with a few repeating values. You can pick any other column.
+
+Two-step flow:
+
+1. **Apply variants** (no AI): ignores capitalization, accents, punctuation and time suffixes.
+   - **Exact** matches first; otherwise **partial** (the value contains the variant). Variants of up to 4 letters, or containing digits, only match as a whole word.
+   - A value matching two canonicals is left unassigned and marked **review**.
+2. **AI**: homologates whatever did not match. Empty rows are never sent.
+
+The target can be a new field or an existing one (rows without a canonical keep their value). **Other** applies and moves on to another column; finished columns are marked ✓.
+
+In the library editor you can edit a variant with one click, delete a canonical and cancel changes. You can also generate the library with AI from the field values.
+
+### Blanks
+
+Fills empty cells. Nothing is checked by default and existing data is never overwritten.
+
+- **Columns**: every column with blanks is listed (except email). ★ recommended ones are known categories (date, shift, type, etc.) or columns that almost always repeat the same value.
+- **Value**: one already present in the column, your own text, or the value from the row above.
+- **Preview**: shows how each row will look. Select all or some rows, filter them, and type a different value on a specific row.
+
+If the analysis does not suggest it, enable it in Flow selection and pick the columns.
 
 ### Tag by field value
 
@@ -397,6 +419,10 @@ datab-flow/
         │   ├── validator.js        Email validation and auto-correction
         │   ├── domains.js          Domain correction engine
         │   ├── duplicates.js       Duplicate detection
+        │   ├── homol-detect.js     Detects columns to homologate
+        │   ├── homol-match.js      Matches values against libraries
+        │   ├── empty-detect.js     Detects and fills blank cells
+        │   ├── xlsx-parser.js      Zero-dependency XLSX parser
         │   ├── keywords.js         Keyword matching (shared by analysis and the real step)
         │   ├── learning.js         Adaptive learning engine
         │   ├── country.js          Country detection and phone formatting
@@ -408,7 +434,8 @@ datab-flow/
         │   ├── i18n.js             ES/EN dictionary
         │   └── utils.js            DOM helpers and utilities
         ├── ui/
-        │   ├── steps.js            Rendering for every wizard step
+        │   ├── steps.js            Rendering for the wizard steps
+        │   ├── empty-step.js       Blanks step screen
         │   └── csv-editor.js       Standalone CSV editor UI
         └── workers/
             └── csv-worker.js       Web Worker — heavy analysis/validation off the main thread
@@ -440,7 +467,7 @@ A cleaning and transformation tool for CSV, TSV and XLSX contact/email lists. Ru
 CSV → Import → Field selection → Analysis → Flow selection
     → Rules → Validation → Domains → Duplicates → Keywords
     → Names (AI) → Company → Country + phone
-    → Field homologation (AI) → Tags (AI)
+    → Field homologation (optional AI) → Blanks → Tags (AI)
     → Summary → Export clean CSV + log
 ```
 
@@ -459,6 +486,8 @@ Every module in the flow (except Import/Field selection/Analysis/Flow selection)
 | `modules/validator.js` | Email validation and auto-correction |
 | `modules/domains.js` | Domain correction engine (whitelist + rules + learning) |
 | `modules/keywords.js` | Keyword matching, shared between the preview analysis and the real step |
+| `modules/homol-detect.js` / `modules/homol-match.js` | Which columns to homologate and how values are matched |
+| `modules/empty-detect.js` / `ui/empty-step.js` | Blanks step logic and screen |
 | `modules/learning.js` | Adaptive engine — learns from user decisions |
 | `modules/broadcast.js` | Live sync protocol with the standalone editor |
 | `modules/ai.js` / `modules/llm-config.js` | LLM client and provider management |

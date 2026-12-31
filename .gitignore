@@ -14,5 +14,12 @@ data/rules.json
 data/flow-config.json
 data/field-homologated.json
 data/field-tags.json
+data/ai-config.json
+data/keywords.json
+data/enterprise-clean.json
+data/enterprise-homologate.json
+data/domain-rules-custom.json
+data/domain-valid-custom.json
+data/suffix-rules-custom.json
 .claudemux-*
 server.log

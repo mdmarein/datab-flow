@@ -6,7 +6,7 @@
 
 **Cleaning | Transformation | Governance**
 
-![version](https://img.shields.io/badge/version-2.0.0-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
+![version](https://img.shields.io/badge/version-2.1.0-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
 
 **English version:** [README.en.md](README.en.md)
 
@@ -31,7 +31,8 @@ Tomás un archivo CSV, TSV o XLSX con emails (y opcionalmente nombre, apellido, 
 - Elimina duplicados con estrategias configurables
 - Detecta y elimina filas de prueba/test
 - Normaliza empresas, países, teléfonos y campos personalizados
-- Homologa cualquier campo de texto (cargo, industria, etc.) agrupando variantes con IA
+- Detecta qué columnas conviene homologar y unifica sus variantes (cargo, industria, horarios, etc.) con librerías reutilizables y, si querés, con IA
+- Completa celdas vacías, eligiendo columnas, valor y filas con vista previa
 - Etiqueta filas por valor de un campo, con librería reutilizable y sugerencia por IA
 - Completa nombres y apellidos usando IA (local o vía API)
 - Editor de archivos tipo planilla, en ventana separada y sincronizado en vivo con el wizard (soporta CSV, TSV y XLSX)
@@ -140,8 +141,8 @@ Podés crear un acceso directo con ícono en tu escritorio para abrir DataB Flow
 4. **Primera vez:** clic derecho sobre el ícono → **Abrir** (macOS pide confirmación una sola vez)
 5. **Las siguientes veces:** doble clic normal
 
-> El app inicia el servidor automáticamente y abre el navegador en `http://localhost:3000`.  
-> Si el servidor ya está corriendo, solo abre el navegador.
+> La app inicia el servidor y abre el navegador en `http://localhost:3000`.  
+> Si el servidor ya estaba corriendo, lo reinicia sin abrir otra pestaña. Si la habías cerrado, entrá a mano a esa dirección.
 
 #### Windows — Crear acceso directo
 
@@ -194,7 +195,7 @@ Seleccioná qué columnas del archivo original querés conservar en el archivo d
 
 ### Paso C — Análisis del Archivo
 
-Diagnóstico previo: cuántas filas tienen problemas de email, duplicados, palabras clave, campos vacíos, valores homologables, columnas de etiquetas detectadas, etc. Define qué módulos te conviene activar.
+Diagnóstico previo: cuántas filas tienen problemas de email, duplicados, palabras clave, columnas de etiquetas, etc. Para **Homologación** y **Vacíos** muestra además qué columnas conviene revisar, con ejemplos. Define qué módulos te conviene activar.
 
 ### Paso D — Selección de flujo
 
@@ -258,11 +259,32 @@ Detecta el país del contacto a partir del dominio del email o el campo de país
 
 ### Homologación de campos
 
-Normaliza los valores de cualquier campo (cargo, industria, tipo de cliente, etc.) agrupando variantes del mismo concepto en un único valor canónico, usando una librería reutilizable de valor → canónico.
+Unifica los valores de un campo (cargo, industria, tipo, horario de reunión, etc.) en un único valor canónico, usando una librería reutilizable de canónico + variantes.
 
-Ejemplo: `CEO`, `Director Ejecutivo`, `Director General` → `Director`
+Ejemplo: `12:30`, `12:30hs..`, `12:30s` → `2DA`
 
-Flujo en 2 pasos: **Aplicar variantes** (match exacto/avanzado contra la librería, sin costo) y **IA** (homologa lo que no matcheó). Podés generar la librería automáticamente con IA a partir de los valores únicos del campo, o armarla a mano. Las filas sin valor real (campo vacío) no se envían a la IA.
+**Columnas recomendadas** (★): las que tienen valores casi iguales entre sí (mayúsculas, puntuación, plural, género, errores de tipeo, horarios) o un nombre de categoría conocido con pocos valores repetidos. Podés elegir cualquier otra columna.
+
+Flujo en 2 pasos:
+
+1. **Aplicar variantes** (sin IA): ignora mayúsculas, acentos, puntuación y sufijos de horario.
+   - Coincidencia **exacta** primero; si no hay, **parcial** (el valor contiene la variante). Las variantes de hasta 4 letras, o con números, solo coinciden como palabra completa.
+   - Si un valor coincide con dos canónicos, queda sin asignar y marcado como **revisar**.
+2. **IA**: homologa lo que no coincidió. Las filas vacías no se envían.
+
+El destino puede ser un campo nuevo o uno existente (las filas sin canónico conservan su valor). Con **Otro** aplicás y seguís con otra columna; las ya homologadas se marcan con ✓.
+
+En el editor de librerías podés editar una variante con un clic, borrar un canónico y cancelar los cambios. También podés generar la librería con IA a partir de los valores del campo.
+
+### Vacíos
+
+Completa celdas vacías. Nada viene tildado y nunca pisa un dato existente.
+
+- **Columnas**: se listan todas las que tienen vacíos (menos el email). Las ★ recomendadas son las categorías conocidas (fecha, turno, tipo, etc.) o las que repiten casi siempre el mismo valor.
+- **Valor**: uno ya presente en la columna, un texto propio o el de la fila de arriba.
+- **Vista previa**: muestra cómo queda cada fila. Podés elegir todas o algunas, filtrar, y escribir un valor distinto en una fila puntual.
+
+Si el análisis no lo sugiere, activalo en la Selección de flujo y elegí las columnas.
 
 ### Etiquetar por valor en campo
 
@@ -397,6 +419,10 @@ datab-flow/
         │   ├── validator.js        Validación y auto-corrección de emails
         │   ├── domains.js          Motor de corrección de dominios
         │   ├── duplicates.js       Detección de duplicados
+        │   ├── homol-detect.js     Detección de columnas a homologar
+        │   ├── homol-match.js      Emparejado de valores contra librerías
+        │   ├── empty-detect.js     Detección y completado de celdas vacías
+        │   ├── xlsx-parser.js      Parser XLSX sin dependencias
         │   ├── keywords.js         Matching de palabras clave (compartido análisis/paso real)
         │   ├── learning.js         Motor de aprendizaje adaptativo
         │   ├── country.js          Detección de país y formateo de teléfonos
@@ -408,7 +434,8 @@ datab-flow/
         │   ├── i18n.js             Diccionario ES/EN
         │   └── utils.js            Helpers DOM y utilidades
         ├── ui/
-        │   ├── steps.js            Render de todos los pasos del wizard
+        │   ├── steps.js            Render de los pasos del wizard
+        │   ├── empty-step.js       Pantalla del paso Vacíos
         │   └── csv-editor.js       UI del editor de CSV standalone
         └── workers/
             └── csv-worker.js       Web Worker — análisis y validación pesada fuera del hilo principal
@@ -440,7 +467,7 @@ Una herramienta de limpieza y transformación de listas de contactos de email en
 CSV → Import → Selección de campos → Análisis → Selección de flujo
     → Reglas → Validación → Dominios → Duplicados → Palabras clave
     → Nombres (IA) → Empresa → País + teléfono
-    → Homologación de campos (IA) → Etiquetas (IA)
+    → Homologación de campos (IA opcional) → Vacíos → Etiquetas (IA)
     → Resumen → Export CSV limpio + log
 ```
 
@@ -459,6 +486,8 @@ Cada módulo del flujo (excepto Import/Selección de campos/Análisis/Selección
 | `modules/validator.js` | Validación y autocorrección de emails |
 | `modules/domains.js` | Motor de corrección de dominios (whitelist + reglas + aprendizaje) |
 | `modules/keywords.js` | Matching de palabras clave, compartido entre el análisis previo y el paso real |
+| `modules/homol-detect.js` / `modules/homol-match.js` | Qué columnas homologar y cómo emparejar sus valores |
+| `modules/empty-detect.js` / `ui/empty-step.js` | Lógica y pantalla del paso Vacíos |
 | `modules/learning.js` | Motor adaptativo — aprende de decisiones del usuario |
 | `modules/broadcast.js` | Protocolo de sincronización en vivo con el editor standalone |
 | `modules/ai.js` / `modules/llm-config.js` | Cliente LLM y gestión de proveedores |
