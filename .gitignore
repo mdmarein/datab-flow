@@ -23,3 +23,6 @@ data/domain-valid-custom.json
 data/suffix-rules-custom.json
 .claudemux-*
 server.log
+data/*.bak
+data/*.tmp
+data/*.corrupt-*

@@ -65,7 +65,9 @@ export function parseCSV(text, startRow = 0) {
  */
 export function toCSV(headers, rows, sep = ',') {
   const escapeCell = v => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    // Excel ejecuta como fórmula "=…" y "@FUNCION(…)"; los usuarios "@nombre" quedan igual
+    if (/^(=|@[A-Za-z.]+\()/.test(s)) s = `'${s}`;
     const needsQuote = s.includes(sep) || s.includes('"') || s.includes('\n') || s.includes('\r') || s.startsWith('+');
     return needsQuote ? '"' + s.replace(/"/g, '""') + '"' : s;
   };

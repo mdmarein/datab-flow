@@ -558,6 +558,7 @@ function _restoreColumns(config, filename) {
 }
 
 function _checkFilenameMatch(filename) {
+  setState({ savedFlow: null });
   const { _flowConfig } = getState();
   if (!_flowConfig?.configs?.length) return;
   const tokenize = s => s.toLowerCase().replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(t => t.length > 1);
@@ -567,11 +568,15 @@ function _checkFilenameMatch(filename) {
     const tb = new Set(tokenize(cfg.pattern));
     const intersection = [...ta].filter(t => tb.has(t)).length;
     const union = new Set([...ta, ...tb]).size;
-    const score = union > 0 ? intersection / union : 0;
+    const score = cfg.pattern === filename ? 2 : union > 0 ? intersection / union : 0;
     if (score > bestScore && score >= 0.4) { bestScore = score; bestMatch = cfg; }
   });
   if (bestMatch) {
     if (bestMatch.enabledSteps) setState({ enabledSteps: { ...DEFAULT_ENABLED_STEPS, ...bestMatch.enabledSteps } });
+    // Con todo habilitado no hubo elección del usuario: ahí decide el análisis
+    if (Object.values(bestMatch.enabledSteps || {}).includes(false)) {
+      setState({ savedFlow: { pattern: bestMatch.pattern, steps: bestMatch.enabledSteps } });
+    }
     _restoreColumns(bestMatch, filename);
     if (bestMatch.fieldAssignments) setState({ fieldAssignments: bestMatch.fieldAssignments });
     buildWizardBar(getState().enabledSteps, {});
@@ -682,7 +687,9 @@ function _updateFlowSummary(enabledSteps) {
   const otherActive = FLOW_STEPS.filter(s => s.group !== 'email' && enabledSteps[s.id] !== false).length;
   const active = emailActive + otherActive;
   const total  = 1 + FLOW_STEPS.filter(s => s.group !== 'email').length;
-  $('si-flow').textContent = t('flow.modules_active', active, total);
+  const { savedFlow } = getState();
+  $('si-flow').textContent = t('flow.modules_active', active, total) +
+    (savedFlow ? ` · ${t('flow.saved_config', savedFlow.pattern)}` : '');
 }
 
 // ════════════════════════════════════════════════════════════
@@ -903,7 +910,8 @@ async function goAnalysis() {
   suggested.emptyfill = emptyItems.length > 0;
 
   // Reglas sigue a Validación y Dominios; cada uno se activa según sus propios issues
-  const enabledSteps = { ...suggested, rules: suggested.validation || suggested.domains };
+  // La configuración guardada manda; lo que no incluye lo decide el análisis
+  const enabledSteps = { ...suggested, rules: suggested.validation || suggested.domains, ...getState().savedFlow?.steps };
   setState({ enabledSteps, omittedSteps: {} });
   buildWizardBar(enabledSteps, {});
   setWizardStep('analysis');

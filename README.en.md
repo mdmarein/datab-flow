@@ -331,7 +331,9 @@ When you're done you can download two files:
 | File | Content |
 |---------|-----------|
 | **Corrected CSV** | Only valid rows, with all fixes applied |
-| **Full log** | Every original row + `Action`, `Original_Email`, `Final_Email` columns |
+| **Full log** | Every row with an actions column and, for each changed field, its previous value plus a "modified" column |
+
+In both, text that Excel would treat as a formula (`=…`, `@FUNCTION(…)`) is prefixed with an apostrophe. The app only answers requests from `localhost`.
 
 ---
 

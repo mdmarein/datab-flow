@@ -331,7 +331,9 @@ Al terminar podés descargar dos archivos:
 | Archivo | Contenido |
 |---------|-----------|
 | **CSV corregido** | Solo las filas válidas con todos los cambios aplicados |
-| **Log completo** | Todas las filas originales + columnas `Accion`, `Email_Original`, `Email_Final` |
+| **Log completo** | Todas las filas con la columna `Acciones realizadas` y, por cada campo cambiado, su valor anterior y una columna `… modificado` |
+
+En ambos, los textos que Excel tomaría como fórmula (`=…`, `@FUNCION(…)`) salen con un apóstrofo adelante. La app solo responde pedidos desde `localhost`.
 
 ---
 

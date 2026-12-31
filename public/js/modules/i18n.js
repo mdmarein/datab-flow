@@ -377,6 +377,7 @@ const DICT = {
     'flow.corregir':        'Corregir',
     'flow.homologar':       'Homologar',
     'flow.modules_active':  (active, total) => `${active} de ${total} módulos activos`,
+    'flow.saved_config':    (name) => `según tu configuración guardada de ${name}`,
 
     // ── Pasos del wizard ──────────────────────────────────────
     'step.rules':           'Reglas',
@@ -1199,6 +1200,7 @@ const DICT = {
     'flow.corregir':        'Correct',
     'flow.homologar':       'Homologate',
     'flow.modules_active':  (active, total) => `${active} of ${total} modules active`,
+    'flow.saved_config':    (name) => `using your saved setup from ${name}`,
 
     // ── Wizard step labels ────────────────────────────────────
     'step.rules':           'Rules',

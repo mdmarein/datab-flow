@@ -49,9 +49,21 @@ function readJSON(filePath, defaults) {
   return defaults;
 }
 
+// Deja una copia del archivo anterior (.bak, o .corrupt-<fecha> si estaba dañado)
+function backupFile(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  let target = `${filePath}.bak`;
+  try { JSON.parse(fs.readFileSync(filePath, 'utf8')); }
+  catch { target = `${filePath}.corrupt-${Date.now()}`; }
+  fs.copyFileSync(filePath, target);
+}
+
 function writeJSON(filePath, data) {
   try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+    backupFile(filePath);
+    // Escribir aparte y renombrar: un corte a mitad no deja el archivo truncado
+    fs.writeFileSync(`${filePath}.tmp`, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(`${filePath}.tmp`, filePath);
     return true;
   } catch (e) {
     console.error(`[ERROR] No se pudo escribir ${filePath}:`, e.message);
