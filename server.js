@@ -658,15 +658,19 @@ function mergeLearning(current, incoming) {
 }
 
 // ── Servidor ─────────────────────────────────────────────────
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'].map(h => `${h}:${PORT}`));
+
+function isLocalRequest(req) {
+  const { host, origin } = req.headers;
+  return LOCAL_HOSTS.has(host) && (!origin || origin === `http://${host}`);
+}
+
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
   const method  = req.method;
 
-  // CORS para desarrollo
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  // Solo la propia app: Host local (frena DNS rebinding) y, si hay Origin, que sea local
+  if (!isLocalRequest(req)) { res.writeHead(403); res.end('Forbidden'); return; }
 
   // API routes
   const route = `${method} ${pathname}`;

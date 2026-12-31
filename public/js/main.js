@@ -544,6 +544,19 @@ function _renderCsvPreview(csv) {
   show('csv-preview1');
 }
 
+// Por nombre, para que un archivo parecido no pierda columnas. Las configuraciones
+// viejas solo guardan posiciones: valen únicamente para el mismo archivo.
+function _restoreColumns(config, filename) {
+  const { csv } = getState();
+  if (!csv) return;
+  const excluded = config.excludedColumns && new Set(config.excludedColumns);
+  const selected = excluded
+    ? csv.headers.map((_, i) => i).filter(i => !excluded.has(csv.headers[i]))
+    : config.pattern === filename && config.selectedColumns?.filter(i => i < csv.headers.length);
+  if (!selected?.length || selected.length === csv.headers.length) return;
+  setState({ selectedColumns: selected, selectedColumnNames: selected.map(i => csv.headers[i]) });
+}
+
 function _checkFilenameMatch(filename) {
   const { _flowConfig } = getState();
   if (!_flowConfig?.configs?.length) return;
@@ -559,14 +572,7 @@ function _checkFilenameMatch(filename) {
   });
   if (bestMatch) {
     if (bestMatch.enabledSteps) setState({ enabledSteps: { ...DEFAULT_ENABLED_STEPS, ...bestMatch.enabledSteps } });
-    if (bestMatch.selectedColumns) {
-      setState({ selectedColumns: bestMatch.selectedColumns });
-      const { csv: _rc } = getState();
-      if (_rc) {
-        const names = bestMatch.selectedColumns.map(i => _rc.headers[i]).filter(Boolean);
-        setState({ selectedColumnNames: names });
-      }
-    }
+    _restoreColumns(bestMatch, filename);
     if (bestMatch.fieldAssignments) setState({ fieldAssignments: bestMatch.fieldAssignments });
     buildWizardBar(getState().enabledSteps, {});
     toast(t('misc.config_restored', bestMatch.pattern));
@@ -574,7 +580,7 @@ function _checkFilenameMatch(filename) {
 }
 
 async function _saveFlowConfig() {
-  const { filename, enabledSteps, selectedColumns, fieldAssignments, _flowConfig } = getState();
+  const { filename, csv, enabledSteps, selectedColumns, fieldAssignments, _flowConfig } = getState();
   if (!filename) return;
   const configs = _flowConfig?.configs || [];
   const existing = configs.findIndex(c => c.pattern === filename);
@@ -582,6 +588,7 @@ async function _saveFlowConfig() {
     pattern: filename,
     enabledSteps,
     selectedColumns: selectedColumns || null,
+    excludedColumns: selectedColumns && csv ? csv.headers.filter((_, i) => !selectedColumns.includes(i)) : null,
     fieldAssignments: Object.keys(fieldAssignments || {}).length ? fieldAssignments : null,
   };
   const updated = existing >= 0 ? configs.map((c, i) => i === existing ? entry : c) : [...configs, entry];
@@ -2658,6 +2665,16 @@ async function _homoRunHomolog() {
 
 function _homoCancelHomolog() { _homoAbortCtrl?.abort(); }
 
+// Una columna creada por un paso siempre se exporta, aunque antes se hayan destildado otras
+function _includeColumn(idx, name) {
+  const { selectedColumns, selectedColumnNames } = getState();
+  if (!selectedColumns?.length) return;
+  setState({
+    selectedColumns:     [...selectedColumns, idx],
+    selectedColumnNames: selectedColumnNames ? [...selectedColumnNames, name] : null,
+  });
+}
+
 function _homoSkip() {
   // Limpiar sesión activa sin aplicar; las anteriores (vía Otro) ya están en el CSV
   setState({ homoResults: [], homoSrcCols: [] });
@@ -2677,6 +2694,7 @@ function _homoApply() {
     if (homoTargetMode === 'new') {
       const name = (homoTargetName || 'Homologado').trim();
       csv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToCanonical.get(ri) || '']) };
+    _includeColumn(csv.headers.length - 1, name);
     } else {
       const fi = homoTargetColIdx;
       csv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToCanonical.get(ri)) r[fi] = rowToCanonical.get(ri); return r; }) };
@@ -2717,6 +2735,7 @@ function _homoApplyAndRepeat() {
   if (homoTargetMode === 'new') {
     const name = (homoTargetName || 'Homologado').trim();
     csv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToCanonical.get(ri) || '']) };
+    _includeColumn(csv.headers.length - 1, name);
   } else {
     const fi = homoTargetColIdx;
     csv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToCanonical.get(ri)) r[fi] = rowToCanonical.get(ri); return r; }) };
@@ -4287,6 +4306,7 @@ function _tagsApply() {
   if (tagTargetMode === 'new') {
     const name = (tagTargetName || 'Tags').trim();
     newCsv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToTag.get(ri) || buildTagValue('', tagGlobalTag)]) };
+    _includeColumn(newCsv.headers.length - 1, name);
   } else {
     const fi = tagTargetColIdx;
     newCsv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToTag.has(ri)) r[fi] = rowToTag.get(ri); return r; }) };
