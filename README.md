@@ -154,6 +154,27 @@ Podés crear un acceso directo con ícono en tu escritorio para abrir DataB Flow
 
 > Si aparece un error de permisos, clic derecho → **Ejecutar como administrador**.
 
+#### Linux — Instalar "DataB Flow"
+
+1. Abrí una terminal en la carpeta del proyecto
+2. Ejecutá (sin `sudo`):
+   ```bash
+   bash tools/make-linux-launcher.sh
+   ```
+3. Aparece **"DataB Flow"** en el menú de aplicaciones y en el Escritorio
+4. Doble clic en el ícono para iniciar la app
+
+> La app inicia el servidor y abre el navegador en `http://localhost:3000`.  
+> Si la abrís de nuevo, reinicia el servidor sin abrir otra pestaña. Si la habías cerrado, entrá a mano a esa dirección.  
+> En GNOME, si el ícono del Escritorio no abre: clic derecho → **Permitir lanzar**.  
+> Si movés la carpeta del proyecto o cambiás de versión de Node, volvé a correr el script.  
+> Para usar otro puerto: `PORT=8080 bash tools/make-linux-launcher.sh`
+
+**Desinstalar:**
+```bash
+bash tools/make-linux-launcher.sh --uninstall
+```
+
 ---
 
 ### Abrir la aplicación en el navegador
@@ -392,6 +413,7 @@ datab-flow/
 ├── LICENSE.md                      GNU AGPLv3
 ├── tools/
 │   ├── make-mac-app.sh             Crea "DataB Flow.app" en el Desktop (Mac)
+│   ├── make-linux-launcher.sh      Instala "DataB Flow" en el menú y Escritorio (Linux)
 │   └── make-win-shortcut.bat       Crea acceso directo en el Desktop (Windows)
 ├── data/
 │   ├── domain-rules-default.json   Reglas de corrección de dominio incorporadas

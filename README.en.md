@@ -154,6 +154,27 @@ You can create a desktop shortcut with an icon to open DataB Flow with a double-
 
 > If you get a permissions error, right-click → **Run as administrator**.
 
+#### Linux — Install "DataB Flow"
+
+1. Open a terminal in the project folder
+2. Run (no `sudo`):
+   ```bash
+   bash tools/make-linux-launcher.sh
+   ```
+3. **"DataB Flow"** appears in your applications menu and on the Desktop
+4. Double-click the icon to start the app
+
+> The app starts the server and opens your browser at `http://localhost:3000`.  
+> Opening it again restarts the server without opening another tab. If you had closed the tab, go to that address manually.  
+> On GNOME, if the Desktop icon won't open: right-click → **Allow Launching**.  
+> If you move the project folder or switch Node versions, run the script again.  
+> To use another port: `PORT=8080 bash tools/make-linux-launcher.sh`
+
+**Uninstall:**
+```bash
+bash tools/make-linux-launcher.sh --uninstall
+```
+
 ---
 
 ### Opening the app in your browser
@@ -392,6 +413,7 @@ datab-flow/
 ├── LICENSE.md                      GNU AGPLv3
 ├── tools/
 │   ├── make-mac-app.sh             Creates "DataB Flow.app" on the Desktop (Mac)
+│   ├── make-linux-launcher.sh      Installs "DataB Flow" in the menu and Desktop (Linux)
 │   └── make-win-shortcut.bat       Creates a Desktop shortcut (Windows)
 ├── data/
 │   ├── domain-rules-default.json   Built-in domain correction rules
