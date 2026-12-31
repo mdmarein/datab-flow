@@ -22,6 +22,7 @@ import {
 import { BASE_JUNK_COMPANIES, BASE_WHITELIST, FIX_TYPES, FLOW_STEPS, DEFAULT_ENABLED_STEPS } from './modules/config.js';
 import { buildJunkSet, isCompanyJunk, applyHomologateRules } from './modules/state.js';
 import { detectHomologColumns } from './modules/homol-detect.js';
+import { createMatcher, normalizeTerm } from './modules/homol-match.js';
 import { buildCountryMaps, detectCountryFromEmail, detectCountryFromPhone, resolveFromColumn, formatPhone } from './modules/country.js';
 import { renderStep3, renderStep4, renderStep5, renderStep6, renderStep7, renderStep7NoEmpresa, renderStep8, renderStep8ColSelector, renderStep9, renderStep9Progress, renderStep9ProgressThinking, renderStep10, renderStep10OllamaStatus, renderStep10Progress, renderStep11, renderStep11Progress, renderSummary, renderTestPatternPanel, resetStep8Filter, renderFieldSelect, renderFlowSelect, renderAnalysis, setHomoLibEditorOpen, setTagLibEditorOpen, renderC10ResultsOnly, updateC10ResultRow } from './ui/steps.js';
 import { groupTagResults, buildTagValue } from './modules/tags.js';
@@ -2231,6 +2232,8 @@ function _renderStep10Full() {
     onEditCanonical:    _homoEditCanonical,
     onAddVariant:       _homoAddVariant,
     onRemoveVariant:    _homoRemoveVariant,
+    onEditVariant:      _homoEditVariant,
+    onCancelLib:        _homoCancelLib,
     onAddCanonical:     _homoAddCanonical,
     onDeleteCanonical:  _homoDeleteCanonical,
     onLibNameChange:    _homoSetLibName,
@@ -2262,15 +2265,30 @@ function _homoToggleSrcCol(colIdx) {
 function _homoSetTargetMode(mode) { setState({ homoTargetMode: mode }); _renderStep10Full(); }
 function _homoSetTargetName(name) { setState({ homoTargetName: name }); /* no re-render: input already has the value */ }
 function _homoSetTargetCol(idx)   { setState({ homoTargetColIdx: idx }); _renderStep10Full(); }
+const _copyEntries = entries => (entries || []).map(e => ({ canonical: e.canonical || '', variants: [...(e.variants || [])] }));
+
+// Copia de lo que había al abrir el editor, para que Cancelar descarte los cambios
+function _homoBackupLib() {
+  const { homoLibEntries, homoLibName } = getState();
+  setState({ homoEditBackup: { entries: _copyEntries(homoLibEntries), name: homoLibName || '' } });
+}
+
+function _homoCancelLib() {
+  const { homoEditBackup } = getState();
+  if (homoEditBackup) setState({ homoLibEntries: homoEditBackup.entries, homoLibName: homoEditBackup.name, homoEditBackup: null });
+  _renderStep10Full();
+}
+
 function _homoSelectLib(libId) {
   const { fieldLibraries } = getState();
   const lib = (fieldLibraries || []).find(l => (l.id || l.name) === libId);
-  const entries = lib ? (lib.entries || []).map(e => ({ canonical: e.canonical || '', variants: [...(e.variants || [])] })) : [];
-  setState({ homoSelectedLibId: libId, homoLibEntries: entries, homoLibName: lib?.name || '' });
+  setState({ homoSelectedLibId: libId, homoLibEntries: _copyEntries(lib?.entries), homoLibName: lib?.name || '',
+    homoEditBackup: { entries: _copyEntries(lib?.entries), name: lib?.name || '' } });
   _renderStep10Full();
 }
 
 function _homoNewLib() {
+  _homoBackupLib();
   setState({ homoLibEntries: [], homoLibName: '' });
   _renderStep10Full();
 }
@@ -2279,8 +2297,8 @@ function _homoEditLib(libId) {
   const { fieldLibraries } = getState();
   const lib = (fieldLibraries || []).find(l => (l.id || l.name) === libId);
   if (!lib) return;
-  const entries = (lib.entries || []).map(e => ({ canonical: e.canonical || '', variants: [...(e.variants || [])] }));
-  setState({ homoLibEntries: entries, homoLibName: lib.name });
+  _homoBackupLib();
+  setState({ homoLibEntries: _copyEntries(lib.entries), homoLibName: lib.name });
   _renderStep10Full();
 }
 
@@ -2301,13 +2319,36 @@ function _homoEditCanonical(idx, value) {
   _renderStep10Full();
 }
 
+// Canónico que impide cargar la variante: el mismo texto en cualquiera, o uno equivalente
+// en otro (quedaría ambiguo). "10:30h" junto a "10:30" en el mismo canónico sí se permite.
+function _variantOwner(entries, value, idx, skipVar = -1) {
+  const plain = v => v.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const text = plain(value), term = normalizeTerm(value);
+  return entries.find((e, i) => [e.canonical, ...e.variants].some((v, vi) =>
+    !(i === idx && vi - 1 === skipVar) && (plain(v) === text || (i !== idx && normalizeTerm(v) === term))));
+}
+
 function _homoAddVariant(idx, value) {
-  if (!value.trim()) return;
+  const variant = value.trim();
+  if (!variant) return;
   const { homoLibEntries } = getState();
+  const owner = _variantOwner(homoLibEntries, variant, idx);
+  if (owner) { toast(t('homol.variant_dup', variant, owner.canonical), 'warn'); return; }
+  setState({
+    homoLibEntries: homoLibEntries.map((e, i) => i === idx ? { ...e, variants: [...e.variants, variant] } : e),
+  });
+  _renderStep10Full();
+}
+
+function _homoEditVariant(idx, varIdx, value) {
+  const variant = value.trim();
+  if (!variant) { _homoRemoveVariant(idx, varIdx); return; }
+  const { homoLibEntries } = getState();
+  const owner = _variantOwner(homoLibEntries, variant, idx, varIdx);
+  if (owner) { toast(t('homol.variant_dup', variant, owner.canonical), 'warn'); _renderStep10Full(); return; }
   setState({
     homoLibEntries: homoLibEntries.map((e, i) =>
-      i !== idx || e.variants.includes(value.trim()) ? e : { ...e, variants: [...e.variants, value.trim()] }
-    ),
+      i === idx ? { ...e, variants: e.variants.map((v, vi) => vi === varIdx ? variant : v) } : e),
   });
   _renderStep10Full();
 }
@@ -2330,6 +2371,8 @@ function _homoAddCanonical() {
 
 function _homoDeleteCanonical(idx) {
   const { homoLibEntries } = getState();
+  const entry = homoLibEntries[idx];
+  if (entry?.variants.length && !confirm(t('homol.confirm_del_canonical', entry.canonical, entry.variants.length))) return;
   setState({ homoLibEntries: homoLibEntries.filter((_, i) => i !== idx) });
   _renderStep10Full();
 }
@@ -2351,7 +2394,7 @@ function _homoSaveLib() {
     updated = [...(fieldLibraries || []), { id: 'hlib_' + Date.now(), name, entries, createdAt: new Date().toISOString() }];
     toast(`Biblioteca "${name}" guardada`);
   }
-  setState({ fieldLibraries: updated });
+  setState({ fieldLibraries: updated, homoEditBackup: null });
   _saveFieldLibraries();
   setHomoLibEditorOpen(false);
   _renderStep10Full();
@@ -2371,54 +2414,9 @@ function _buildUniqueValuesPerField(csv, srcCols, dupExcluded, testExcluded) {
   });
 }
 
-// Pre-matching avanzado: contención + consenso multi-campo
-// Normalización insensible a mayúsculas Y acentos para comparación de homologación.
-// NFD descompone los chars (é → e + combining), luego se eliminan los diacríticos.
-const _normCI = s => (s || '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
-function _preMatchAdvanced(srcValues, libEntries) {
-  const norm = v => ' ' + _normCI(v) + ' ';
-  const texts = srcValues.map(v => norm(v));
-  const nonEmpty = texts.filter(t => t.trim().length > 0);
-  if (!nonEmpty.length) return null;
-
-  // Paso 1: algún campo contiene exactamente una variante completa (≥4 chars)
-  for (const entry of libEntries) {
-    const terms = [entry.canonical, ...(entry.variants || [])].map(t => _normCI(t)).filter(t => t.length >= 4);
-    for (const term of terms) {
-      const padded = ' ' + term + ' ';
-      for (const ft of texts) {
-        if (ft.includes(padded)) return entry.canonical;
-      }
-    }
-  }
-
-  // Paso 2: misma variante (≥3 chars) encontrada en 2+ campos → consenso
-  for (const entry of libEntries) {
-    const terms = [entry.canonical, ...(entry.variants || [])].map(t => _normCI(t)).filter(t => t.length >= 3);
-    for (const term of terms) {
-      const padded = ' ' + term + ' ';
-      if (texts.filter(ft => ft.includes(padded)).length >= 2) return entry.canonical;
-    }
-  }
-
-  return null;
-}
-
 function _homoSetupResults() {
   const { csv, homoSrcCols, homoLibEntries, dupExcluded, testExcluded } = getState();
-
-  // Mapa de lookup para JS pre-matching exacto: texto normalizado (sin case ni acentos) → canónico
-  const canonicalLookup = new Map();
-  for (const entry of (homoLibEntries || [])) {
-    const canon = (entry.canonical || '').trim();
-    if (!canon) continue;
-    canonicalLookup.set(_normCI(canon), canon);
-    for (const v of (entry.variants || [])) {
-      const vn = (v || '').trim();
-      if (vn) canonicalLookup.set(_normCI(vn), canon);
-    }
-  }
+  const match = createMatcher(homoLibEntries);
 
   // Agrupar filas por combinación de valores fuente
   const comboMap = new Map();
@@ -2431,21 +2429,12 @@ function _homoSetupResults() {
     comboMap.get(key).rowIdxs.push(ri);
   });
 
-  // Construir resultados con pre-matching (exacto → avanzado → pendiente para IA)
+  // Sin coincidencia queda pendiente para la IA; si coincide con dos canónicos, para revisar
   const homoResults = [...comboMap.values()].map(({ srcValues, rowIdxs }) => {
-    let canonical = null;
-    let status = 'pending';
-    // 1. Match exacto (insensible a mayúsculas y acentos)
-    for (const val of srcValues) {
-      const k = _normCI(val);
-      if (canonicalLookup.has(k)) { canonical = canonicalLookup.get(k); status = 'js-match'; break; }
-    }
-    // 2. Match avanzado (contención + multi-campo)
-    if (status === 'pending') {
-      const adv = _preMatchAdvanced(srcValues, homoLibEntries || []);
-      if (adv) { canonical = adv; status = 'js-match'; }
-    }
-    return { srcValues, canonical, status, rowIdxs };
+    const hit = match(srcValues);
+    if (!hit) return { srcValues, canonical: null, status: 'pending', rowIdxs };
+    const status = hit.kind === 'ambiguous' ? 'review' : 'js-match';
+    return { srcValues, canonical: hit.canonical, status, kind: hit.kind, candidates: hit.candidates, rowIdxs };
   });
 
   setState({ homoResults });
@@ -2499,6 +2488,7 @@ async function _homoGenLibWithAI() {
   const totalUnique = fieldData.reduce((a, f) => a + f.values.length, 0);
 
   renderStep9ProgressThinking();
+  _homoBackupLib();
   setState({ homoLibEntries: [] });
   _renderStep10Full();
 
@@ -2661,7 +2651,7 @@ function _homoApply() {
       csv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToCanonical.get(ri) || '']) };
     } else {
       const fi = homoTargetColIdx;
-      csv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToCanonical.has(ri)) r[fi] = rowToCanonical.get(ri); return r; }) };
+      csv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToCanonical.get(ri)) r[fi] = rowToCanonical.get(ri); return r; }) };
     }
     setState({ csv });
     broadcastCsvUpdate(csv);
@@ -2677,6 +2667,17 @@ function _homoApplyAndRepeat() {
           homoSessions, homoSessionCount, homoSessionSummaries } = getState();
   let { csv } = getState();
 
+  // "Otro" está siempre activo: sin nada para aplicar, solo limpia la selección
+  const validTarget = homoSrcCols?.length > 0 &&
+    (homoTargetMode === 'new' ? (homoTargetName || '').trim().length > 0 : (homoTargetColIdx ?? -1) >= 0);
+  const hasResults = (homoResults || []).some(r => r.canonical);
+  if (hasResults && !validTarget) { toast(t('homol.need_target'), 'warn'); return; }
+  if (!hasResults) {
+    setState({ homoResults: [], homoSrcCols: [], homoTargetMode: 'new', homoTargetName: '', homoTargetColIdx: -1 });
+    _renderStep10Full();
+    return;
+  }
+
   // Capturar headers ANTES de aplicar (para mostrar nombres correctos en la tarjeta frozen)
   const prevHeaders = [...csv.headers];
 
@@ -2690,7 +2691,7 @@ function _homoApplyAndRepeat() {
     csv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToCanonical.get(ri) || '']) };
   } else {
     const fi = homoTargetColIdx;
-    csv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToCanonical.has(ri)) r[fi] = rowToCanonical.get(ri); return r; }) };
+    csv = { ...csv, rows: csv.rows.map((row, ri) => { const r = [...row]; if (rowToCanonical.get(ri)) r[fi] = rowToCanonical.get(ri); return r; }) };
   }
 
   // Calcular stats de la sesión para la tarjeta frozen y el resumen

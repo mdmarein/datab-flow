@@ -2001,7 +2001,7 @@ export function renderStep9({
   homoPromptGen = '', homoPromptMatch = '',
   onSrcColToggle, onTargetModeChange, onTargetNameChange, onTargetColChange,
   onLibSelect,
-  onEditCanonical, onAddVariant, onRemoveVariant, onAddCanonical, onDeleteCanonical,
+  onEditCanonical, onAddVariant, onRemoveVariant, onEditVariant, onCancelLib, onAddCanonical, onDeleteCanonical,
   onLibNameChange, onSaveLib,
   onNewLib, onEditLib, onDeleteLib,
   onGenLibWithAI, onApplyVariants, onRunHomolog, onCancelHomolog, onApply, onSkip, onOtro,
@@ -2012,7 +2012,7 @@ export function renderStep9({
   _homoCallbacks = {
     onSrcColToggle, onTargetModeChange, onTargetNameChange, onTargetColChange,
     onLibSelect,
-    onEditCanonical, onAddVariant, onRemoveVariant, onAddCanonical, onDeleteCanonical,
+    onEditCanonical, onAddVariant, onRemoveVariant, onEditVariant, onCancelLib, onAddCanonical, onDeleteCanonical,
     onLibNameChange, onSaveLib,
     onNewLib, onEditLib, onDeleteLib,
     onGenLibWithAI, onApplyVariants, onRunHomolog, onCancelHomolog, onApply, onSkip, onOtro,
@@ -2118,12 +2118,14 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
     return csv.rows.some(row => (row[i] ?? '').toString().trim() !== '');
   });
   const _homoColor = (FIELD_COLORS[0])[0];
+  const doneCols = new Set((homoSessions || []).flatMap(s => [...s.srcCols, ...(s.targetMode === 'existing' ? [s.targetColIdx] : [])]));
   const colChips = srcCols.map(({ h, i }) => {
     const isSelected = homoSrcCols.indexOf(i) !== -1;
     const chipStyle  = isSelected ? `border-color:${_homoColor};color:${_homoColor};background:${_homoColor}18` : '';
     return `<span class="col-chip" style="${chipStyle}"><label>
-      <input type="radio" name="homo-src-col" data-ci="${i}" ${isSelected ? 'checked' : ''}><span>${esc(h.trim() || `Col ${i+1}`)}</span>${homoRecommended.includes(i)
-        ? ` <span style="font-size:10px;color:var(--accent)">★ ${t('homol.recommended')}</span>` : ''}
+      <input type="radio" name="homo-src-col" data-ci="${i}" ${isSelected ? 'checked' : ''}><span>${esc(h.trim() || `Col ${i+1}`)}</span>${doneCols.has(i)
+        ? ` <span style="font-size:10px;color:var(--t2)">✓ ${t('homol.done_col')}</span>`
+        : homoRecommended.includes(i) ? ` <span style="font-size:10px;color:var(--accent)">★ ${t('homol.recommended')}</span>` : ''}
     </label></span>`;
   }).join('');
 
@@ -2145,7 +2147,7 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
   const editorRows    = entries.map((entry, idx) => {
     const varChips = (entry.variants || []).map((v, vi) =>
       `<span style="display:inline-flex;align-items:center;gap:2px;background:var(--s3);border:1px solid var(--border);border-radius:8px;padding:1px 6px;font-size:11px;font-family:var(--mono)">
-        ${esc(v)}<button class="homo-rm-variant" data-idx="${idx}" data-vi="${vi}" style="background:transparent;border:none;cursor:pointer;color:var(--t3);font-size:11px;padding:0 1px;line-height:1">×</button>
+        <span class="homo-variant-text" data-idx="${idx}" data-vi="${vi}" title="${t('homol.edit_variant')}" style="cursor:text">${esc(v)}</span><button class="homo-rm-variant" data-idx="${idx}" data-vi="${vi}" style="background:transparent;border:none;cursor:pointer;color:var(--t3);font-size:11px;padding:0 1px;line-height:1">×</button>
       </span>`
     ).join('');
     return `<tr>
@@ -2308,9 +2310,10 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
               variante: homoResults.filter(r => r.status === 'js-match').length,
               ia:       homoResults.filter(r => r.status === 'done' && !!r.canonical).length,
               manual:   homoResults.filter(r => r.status === 'manual' && !!r.canonical).length,
+              revisar:  homoResults.filter(r => r.status === 'review').length,
             };
-            return ['todas','vacios','completo','variante','ia','manual'].map(f => {
-              const lbl = f === 'todas' ? 'Todas' : f === 'vacios' ? 'Vacíos' : f === 'completo' ? 'Completo' : f === 'variante' ? 'Variante' : f === 'ia' ? 'IA' : 'Manual';
+            return ['todas','vacios','completo','variante','ia','manual','revisar'].map(f => {
+              const lbl = f === 'todas' ? 'Todas' : f === 'vacios' ? 'Vacíos' : f === 'completo' ? 'Completo' : f === 'variante' ? 'Variante' : f === 'ia' ? 'IA' : f === 'revisar' ? t('homol.review') : 'Manual';
               return `<button class="fb${_homoFilter === f ? ' on' : ''}" data-hf="${f}" style="font-size:10px;padding:2px 8px">${lbl}<span class="fb-cnt">${homoFilterCounts[f] ?? 0}</span></button>`;
             }).join('');
           })()}
@@ -2366,6 +2369,12 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
   el.querySelectorAll('.homo-rm-variant').forEach(btn =>
     btn.addEventListener('click', () => _homoCallbacks.onRemoveVariant?.(+btn.dataset.idx, +btn.dataset.vi))
   );
+  el.querySelectorAll('.homo-variant-text').forEach(span =>
+    span.addEventListener('click', () => _editVariantInline(span))
+  );
+  el.querySelectorAll('.homo-del-entry').forEach(btn =>
+    btn.addEventListener('click', () => _homoCallbacks.onDeleteCanonical?.(+btn.dataset.idx))
+  );
   const addVar = (inp) => {
     const val = (inp?.value || '').trim();
     if (val) { _homoCallbacks.onAddVariant?.(+inp.dataset.idx, val); inp.value = ''; }
@@ -2378,7 +2387,7 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
   );
   $('homo-add-canonical')?.addEventListener('click',     () => _homoCallbacks.onAddCanonical?.());
   $('btn-c10-save-lib')?.addEventListener('click',       () => _homoCallbacks.onSaveLib?.());
-  $('btn-c10-close-editor')?.addEventListener('click',   () => { _homoLibEditorOpen = false; _homoCallbacks.onRender?.(); });
+  $('btn-c10-close-editor')?.addEventListener('click',   () => { _homoLibEditorOpen = false; _homoCallbacks.onCancelLib?.(); });
 
   // Prompts gen
   $('btn-prompt-gen-toggle')?.addEventListener('click', () => {
@@ -2417,7 +2426,40 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
   );
 }
 
+// Reemplaza la variante por un input: Enter o salir guarda, Esc cancela
+function _editVariantInline(span) {
+  const inp = document.createElement('input');
+  inp.className = 'ei homo-edit-var-inp';
+  inp.value = span.textContent;
+  inp.style.cssText = `width:${Math.max(70, span.textContent.length * 8 + 16)}px;font-size:11px;padding:1px 4px`;
+  let done = false;
+  const finish = save => {
+    if (done) return;
+    done = true;
+    if (save && inp.value !== span.textContent) _homoCallbacks.onEditVariant?.(+span.dataset.idx, +span.dataset.vi, inp.value);
+    else inp.replaceWith(span);
+  };
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Escape') finish(false);
+  });
+  inp.addEventListener('blur', () => finish(true));
+  span.replaceWith(inp);
+  inp.focus();
+  inp.select();
+}
+
 export function setHomoLibEditorOpen(open) { _homoLibEditorOpen = open; }
+
+function _homoBadge(r) {
+  const none = `<span style="color:var(--t3);font-size:10px">—</span>`;
+  if (r.status === 'js-match') return r.kind === 'partial'
+    ? `<span class="tag tag-var">{V} ${t('homol.partial')}</span>` : `<span class="tag tag-var">{V}</span>`;
+  if (r.status === 'review') return `<span style="color:var(--warn);font-size:10px" title="${esc((r.candidates || []).join(' / '))}">${t('homol.review')}</span>`;
+  if (r.status === 'done')   return r.canonical ? `<span class="tag tag-ia">IA</span>` : none;
+  if (r.status === 'manual') return r.canonical ? `<span class="tag tag-man">✎</span>` : none;
+  return none;
+}
 
 function _renderC10Results({ homoResults, homoSrcCols, csv }) {
   const el = $('c10-results');
@@ -2431,6 +2473,7 @@ function _renderC10Results({ homoResults, homoSrcCols, csv }) {
     if (_homoFilter === 'variante') return r.status === 'js-match';
     if (_homoFilter === 'ia')       return r.status === 'done' && !!r.canonical;
     if (_homoFilter === 'manual')   return r.status === 'manual' && !!r.canonical;
+    if (_homoFilter === 'revisar')  return r.status === 'review';
     return true;
   });
 
@@ -2441,11 +2484,6 @@ function _renderC10Results({ homoResults, homoSrcCols, csv }) {
   }).join('');
   const resultRows = indexedResults.map(({ r, ri }) => {
     const srcCells    = (r.srcValues || []).map(v => `<td><span class="mono t-dim" style="font-size:11px">${esc(v || '—')}</span></td>`).join('');
-    const statusBadge =
-      r.status === 'js-match' ? `<span class="tag tag-var">{V}</span>` :
-      r.status === 'done'     ? (r.canonical ? `<span class="tag tag-ia">IA</span>` : `<span style="color:var(--t3);font-size:10px">—</span>`) :
-      r.status === 'manual'   ? (r.canonical ? `<span class="tag tag-man">✎</span>` : `<span style="color:var(--t3);font-size:10px">—</span>`) :
-      `<span style="color:var(--t3);font-size:10px">—</span>`;
     const rowNums = r.rowIdxs.length <= 3
       ? r.rowIdxs.map(i => i + 2).join(', ')
       : `${r.rowIdxs[0]+2}…(${r.rowIdxs.length})`;
@@ -2453,7 +2491,7 @@ function _renderC10Results({ homoResults, homoSrcCols, csv }) {
       <td><span class="mono t-dim" style="font-size:10px">${esc(rowNums)}</span></td>
       ${srcCells}
       <td><input class="ei homo-result-canon" data-ri="${ri}" value="${esc(r.canonical || '')}" placeholder="—" style="min-width:110px;font-size:12px;font-weight:500;color:${r.canonical ? (r.status === 'manual' ? 'var(--warn)' : r.status === 'done' ? 'var(--ai)' : 'var(--accent)') : (r.status === 'manual' ? 'var(--t2)' : 'var(--t3)')}"></td>
-      <td>${statusBadge}</td>
+      <td>${_homoBadge(r)}</td>
     </tr>`;
   }).join('');
 
@@ -2500,11 +2538,7 @@ export function updateC10ResultRow(ri, result) {
   // Actualizar badge de estado (el td siguiente al td del input)
   const badgeTd = inp.closest('td')?.nextElementSibling;
   if (badgeTd) {
-    badgeTd.innerHTML =
-      result.status === 'js-match' ? `<span class="tag tag-var">{V}</span>`
-      : result.status === 'manual' ? (result.canonical ? `<span class="tag tag-man">✎</span>` : `<span style="color:var(--t3);font-size:10px">—</span>`)
-      : result.status === 'done'   ? (result.canonical ? `<span class="tag tag-ia">IA</span>` : `<span style="color:var(--t3);font-size:10px">—</span>`)
-      : `<span style="color:var(--t3);font-size:10px">—</span>`;
+    badgeTd.innerHTML = _homoBadge(result);
   }
   return true;
 }
@@ -2516,11 +2550,10 @@ function _renderC10Actions({ homoResults, homoLibEntries, homoSrcCols, homoTarge
   const hasResults   = (homoResults || []).some(r => r.canonical);
   const validTarget  = homoSrcCols?.length > 0 &&
     (homoTargetMode === 'new' ? (homoTargetName || '').trim().length > 0 : (homoTargetColIdx ?? -1) >= 0);
-  const canOtro      = hasResults && validTarget;
   const canContinuar = (hasResults && validTarget) || (homoSessionCount || 0) > 0;
   el.innerHTML = `
     <button class="btn btn-skip btn-sm" id="btn-skip10">${t('misc.skip') || 'Omitir'}</button>
-    <button class="btn btn-sm" id="btn-otro10" style="border:1px solid var(--accent);color:var(--accent);background:transparent"${!canOtro ? ' disabled' : ''}>${t('misc.otro') || 'Otro'} ▼</button>
+    <button class="btn btn-sm" id="btn-otro10" style="border:1px solid var(--accent);color:var(--accent);background:transparent">${t('misc.otro') || 'Otro'} ▼</button>
     <button class="btn btn-p btn-sm" id="btn-next10"${!canContinuar ? ' disabled' : ''}>${t('misc.continuar') || 'Continuar'} ${svgArr}</button>`;
   $('btn-skip10')?.addEventListener('click',  () => _homoCallbacks.onSkip?.());
   $('btn-otro10')?.addEventListener('click',  () => _homoCallbacks.onOtro?.());

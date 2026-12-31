@@ -500,6 +500,13 @@ const DICT = {
     'analysis.homol_variants': (name, uniques, groups, ex) => `${name}: ${uniques} valores que podrían ser ${groups}. Ej.: ${ex}`,
     'analysis.homol_category': (name, uniques, _groups, ex) => `${name}: categoría con ${uniques} valores. Ej.: ${ex}`,
     'homol.recommended':       'recomendada',
+    'homol.done_col':          'hecha',
+    'homol.need_target':       'Completá el campo destino para aplicar estos resultados',
+    'homol.partial':           'parcial',
+    'homol.review':            'revisar',
+    'homol.edit_variant':      'Clic para editar',
+    'homol.variant_dup':       (v, c) => `"${v}" ya está en "${c}"`,
+    'homol.confirm_del_canonical': (c, n) => `¿Eliminar "${c}" y sus ${n} variante${n !== 1 ? 's' : ''}?`,
 
     // ── Toasts ────────────────────────────────────────────────
     'toast.data_loaded':          '✓ Datos cargados',
@@ -1287,6 +1294,13 @@ const DICT = {
     'analysis.homol_variants': (name, uniques, groups, ex) => `${name}: ${uniques} values that could be ${groups}. E.g. ${ex}`,
     'analysis.homol_category': (name, uniques, _groups, ex) => `${name}: category with ${uniques} values. E.g. ${ex}`,
     'homol.recommended':       'recommended',
+    'homol.done_col':          'done',
+    'homol.need_target':       'Set the target field to apply these results',
+    'homol.partial':           'partial',
+    'homol.review':            'review',
+    'homol.edit_variant':      'Click to edit',
+    'homol.variant_dup':       (v, c) => `"${v}" is already in "${c}"`,
+    'homol.confirm_del_canonical': (c, n) => `Delete "${c}" and its ${n} variant${n !== 1 ? 's' : ''}?`,
 
     // ── Toasts ───────────────────────────────────────────────
     'toast.data_loaded':          '✓ Data loaded',
