@@ -1,6 +1,6 @@
 {
   "name": "datab-flow",
-  "version": "2.1.5",
+  "version": "2.1.6",
   "description": "DataB Flow · Cleaning | Transformation | Governance — Email list cleaning and transformation tool",
   "main": "server.js",
   "scripts": {
