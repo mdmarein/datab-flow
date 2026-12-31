@@ -494,6 +494,8 @@ const API = {
       if (Object.prototype.hasOwnProperty.call(body, 'fieldHomolPrompt'))      updated.fieldHomolPrompt      = body.fieldHomolPrompt ?? null;
       if (Object.prototype.hasOwnProperty.call(body, 'fieldHomolPrompt_es'))   updated.fieldHomolPrompt_es   = body.fieldHomolPrompt_es ?? null;
       if (Object.prototype.hasOwnProperty.call(body, 'fieldHomolPrompt_en'))   updated.fieldHomolPrompt_en   = body.fieldHomolPrompt_en ?? null;
+      if (Object.prototype.hasOwnProperty.call(body, 'homoPromptGen'))         updated.homoPromptGen         = body.homoPromptGen ?? null;
+      if (Object.prototype.hasOwnProperty.call(body, 'homoPromptMatch'))       updated.homoPromptMatch       = body.homoPromptMatch ?? null;
       writeJSON(FILES.aiConfig, updated);
       json(res, 200, { ok: true });
     } catch (e) { json(res, e.status === 413 ? 413 : 400, { ok: false, error: e.message }); }

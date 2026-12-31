@@ -830,6 +830,10 @@ function _detectHomolog() {
 }
 
 async function goAnalysis() {
+  // Copia previa a los pasos: es la referencia del log completo
+  const current = getState().csv;
+  setState({ csvOriginal: { headers: [...current.headers], rows: current.rows.map(r => [...r]) } });
+
   const {
     csv, colIdx, customRules, defaultDomainRules, whitelist, whitelistPatterns,
     testPatterns, customJunkCompanies, customJunkExclusions, learning, defaultRuleExclusions,
@@ -2678,7 +2682,12 @@ function _includeColumn(idx, name) {
 function _homoSkip() {
   // Limpiar sesión activa sin aplicar; las anteriores (vía Otro) ya están en el CSV
   setState({ homoResults: [], homoSrcCols: [] });
-  _skipStep('fieldhomol');
+  if (getState().homoSessionCount > 0) {
+    _enableStep('fieldhomol');
+    _goNextEnabled('fieldhomol');
+  } else {
+    _skipStep('fieldhomol');
+  }
 }
 
 function _homoApply() {
@@ -3403,16 +3412,15 @@ function exportMain() {
 }
 
 function exportUnifiedLog() {
-  const { _finalRows, _dupLog, _testLog, csv, colIdx, filename,
-          empresaIdx, paisIdx, telIdx, nameaiIdx, apellaiIdx,
+  const { _finalRows, _dupLog, _testLog, csv, csvOriginal, filename,
           fieldSelectedCols } = getState();
   if (!_finalRows) { toast(t('toast.summary_first'), 'warn'); return; }
 
-  // Columnas "modificables" — aquellas que algún paso puede cambiar
-  const modifiableCols = new Set(
-    [colIdx, empresaIdx, paisIdx, telIdx, nameaiIdx, apellaiIdx,
-     ...(fieldSelectedCols || [])].filter(i => i != null && i >= 0)
-  );
+  // Los pasos ya modificaron `csv`: el valor previo se busca por nombre de columna en la copia.
+  // Una columna creada después queda con el original vacío.
+  const original = csvOriginal || csv;
+  const sourceIdx = csv.headers.map((h, i) => original.headers[i] === h ? i : original.headers.indexOf(h));
+  const originalRow = ri => sourceIdx.map(i => (i >= 0 ? original.rows[ri]?.[i] : '') ?? '');
 
   // Lookup maps
   const finalRowMap = new Map((_finalRows || []).map(fr => [fr.rowIdx, fr.row]));
@@ -3432,8 +3440,9 @@ function exportUnifiedLog() {
   // Paso 1: construir datos de fila + detectar qué columnas tuvieron cambios reales
   const modifiedColSet = new Set();
   const rowData = [];
-  csv.rows.forEach((origRow, ri) => {
-    if (!origRow.some(c => (c || '').trim())) return;
+  csv.rows.forEach((currentRow, ri) => {
+    const origRow = originalRow(ri);
+    if (!currentRow.some(c => (c || '').trim())) return;
     if (dupSet.has(ri)) {
       rowData.push({ origRow, finalRow: null, accion: 'Eliminado por duplicado' });
       return;
@@ -3442,9 +3451,9 @@ function exportUnifiedLog() {
       rowData.push({ origRow, finalRow: null, accion: 'Eliminado por palabra clave' });
       return;
     }
-    const finalRow = finalRowMap.get(ri) || origRow;
+    const finalRow = finalRowMap.get(ri) || currentRow;
     const actions  = [];
-    for (const ci of modifiableCols) {
+    for (let ci = 0; ci < csv.headers.length; ci++) {
       const ov = (origRow[ci]  || '').trim();
       const nv = (finalRow[ci] || '').trim();
       if (ov !== nv) {
