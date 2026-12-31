@@ -1954,6 +1954,12 @@ export function renderAnalysis(stats, suggested) {
     ? stats.homolog.items.map(c => t(`analysis.homol_${c.reason}`, c.header, c.uniques, c.groups, c.examples.join(' / '))).join('\n')
     : t('analysis.no_homol');
 
+  const emptyItems  = stats.emptyfill?.items || [];
+  const emptyCells  = emptyItems.reduce((a, i) => a + i.emptyRows.length, 0);
+  const emptyDetail = emptyItems.length
+    ? emptyItems.map(i => t('analysis.empty_item', i.header, i.emptyRows.length, i.share, i.values[0])).join('\n')
+    : stats.emptyfill?.others ? t('analysis.empty_others', stats.emptyfill.others) : t('analysis.no_empty');
+
   const tagDetail = stats.tagCol?.hasCol
     ? (stats.tagCol?.colName ? `Columna "${stats.tagCol.colName}" detectada` : t('analysis.tag_col_found'))
     : t('analysis.no_tag_col');
@@ -1966,6 +1972,7 @@ export function renderAnalysis(stats, suggested) {
     makeRow('🏢', t('res.company'),           companyDetail,                                          stats.company.total,                                      'company'),
     makeRow('🌍', t('res.country'),           countryDetail,                                          (stats.country.emptyPais||0) + (stats.phone.totalTel||0), 'country'),
     makeRow('📋', t('res.homol'),             homolDetail,                                            stats.homolog?.cols || 0,                                 'fieldhomol'),
+    makeRow('🧩', t('step.emptyfill'),        emptyDetail,                                            emptyCells,                                               'emptyfill'),
     makeRow('🏷', t('step.fieldtags') || 'Etiquetas', tagDetail,                                     0,                                                        'fieldtags'),
   ];
   // Quitar border-bottom de la última fila para evitar doble línea con el step-bar
@@ -1973,8 +1980,8 @@ export function renderAnalysis(stats, suggested) {
   listEl.innerHTML = rows.join('');
 
   const emailOn    = suggested.validation || suggested.domains ? 1 : 0;
-  const activeCount = emailOn + ['duplicates','keywords','company','country','nameai','fieldhomol','fieldtags'].filter(k => suggested[k]).length;
-  const totalMods  = 8;
+  const activeCount = emailOn + ['duplicates','keywords','company','country','nameai','fieldhomol','emptyfill','fieldtags'].filter(k => suggested[k]).length;
+  const totalMods  = 9;
   if (siEl) siEl.textContent = t('analysis.modules_lbl', activeCount, totalMods);
 }
 
@@ -3133,9 +3140,10 @@ export function renderSummary({ stats, finalRows, changeLog, dupLog, testLog, in
     ).join('<br>');
 
     // Sesión activa (la última / única si no hubo Otro)
+    const stepNum     = (document.querySelector('#ct10 .card-num')?.textContent || '').split('/')[0];
     const activeLabel = (homoSessionSummaries || []).length > 0
-      ? `08/0${(homoSessionSummaries.length + 1)}`
-      : '08';
+      ? `${stepNum}/0${(homoSessionSummaries.length + 1)}`
+      : stepNum;
     const activeLine = homoTotal > 0
       ? `<span style="color:var(--t2)">${activeLabel} · ${[
           homoVariante > 0 && `Variante ${homoVariante}`,
@@ -3149,11 +3157,14 @@ export function renderSummary({ stats, finalRows, changeLog, dupLog, testLog, in
       ? `<span style="color:var(--t2);font-weight:600">Total · ${grandTotal}</span>`
       : '';
     const subContent = [allLines, totalLine].filter(Boolean).join('<br>');
+    // Con varias homologaciones, el porcentaje es sobre las celdas de todas
+    const sessions = (homoSessionSummaries || []).length + (homoTotal > 0 ? 1 : 0);
+    const cells    = T * sessions;
 
     return `<div class="res-row"><div class="res-row-ico" style="background:rgba(160,200,255,.1)">⇄</div>
       <div class="res-row-label">${t('res.homol')}<div class="res-row-sub" style="line-height:1.8">${subContent}</div></div>
-      <div class="res-row-bar">${bar(grandTotal,'var(--fmt)')}</div>
-      <div class="res-row-pct">${pct(grandTotal,T)}</div>
+      <div class="res-row-bar">${bar(grandTotal / sessions,'var(--fmt)')}</div>
+      <div class="res-row-pct">${pct(grandTotal,cells)}</div>
       <div class="res-row-num" style="color:var(--fmt)">${grandTotal}</div>
     </div>`;
   })();
@@ -3195,6 +3206,21 @@ export function renderSummary({ stats, finalRows, changeLog, dupLog, testLog, in
       <div class="res-row-num" style="color:var(--t2)">${totalEditorChanges}</div>
     </div>` : '';
 
+  const emptyRow = (() => {
+    if (enabledSteps.emptyfill === false) return _skip('🧩', t('step.emptyfill'), null);
+    const fills = stats.emptyFills || [];
+    const total = fills.reduce((a, f) => a + f.count, 0);
+    const sub = fills.length
+      ? fills.map(f => esc(t('res.empty_item', f.header, f.count, f.value))).join('<br>')
+      : t('res.no_empty_changes');
+    return `<div class="res-row"><div class="res-row-ico" style="background:rgba(160,200,255,.1)">🧩</div>
+      <div class="res-row-label">${t('step.emptyfill')}<div class="res-row-sub" style="line-height:1.8">${sub}</div></div>
+      <div class="res-row-bar">${bar(total,'var(--fmt)')}</div>
+      <div class="res-row-pct">${total ? pct(total,T) : '—'}</div>
+      <div class="res-row-num" style="color:${total ? 'var(--fmt)' : 'var(--t2)'}">${total}</div>
+    </div>`;
+  })();
+
   const tagRow = (() => {
     if (enabledSteps.fieldtags === false) return _skip('🏷', t('tags.title') || 'Etiquetar por valor', null);
     const tagCompleted = stats.tagCompleted || 0;
@@ -3229,7 +3255,7 @@ export function renderSummary({ stats, finalRows, changeLog, dupLog, testLog, in
       <div class="res-row-label">${t('res.analyzed_rows')}<div class="res-row-sub">${t('res.original_total')}</div></div>
       <div class="res-row-bar">${bar(T,'var(--t2)')}</div><div class="res-row-pct">${pct(T,T)}</div><div class="res-row-num" style="color:var(--t1)">${T}</div>
     </div>
-    ${editorColRow}${rulesRow}${valRow}${domRow}${dupRow}${kwRow}${nameaiRow}${empRow}${cntRow}${homolRow}${tagRow}
+    ${editorColRow}${rulesRow}${valRow}${domRow}${dupRow}${kwRow}${nameaiRow}${empRow}${cntRow}${homolRow}${emptyRow}${tagRow}
     <div class="res-row" style="background:rgba(0,229,180,.04)"><div class="res-row-ico" style="background:var(--accent)">✓</div>
       <div class="res-row-label" style="color:var(--t0);font-weight:600">${t('res.final_csv')}<div class="res-row-sub" style="color:var(--t2)">${t('res.ready_export')}</div></div>
       <div class="res-row-bar">${bar(stats.finalRows,'var(--accent)')}</div><div class="res-row-pct" style="color:var(--accent)">${pct(stats.finalRows,T)}</div><div class="res-row-num" style="color:var(--accent);font-size:22px">${stats.finalRows}</div>

@@ -23,6 +23,8 @@ import { BASE_JUNK_COMPANIES, BASE_WHITELIST, FIX_TYPES, FLOW_STEPS, DEFAULT_ENA
 import { buildJunkSet, isCompanyJunk, applyHomologateRules } from './modules/state.js';
 import { detectHomologColumns } from './modules/homol-detect.js';
 import { createMatcher, normalizeTerm } from './modules/homol-match.js';
+import { listEmptyColumns, fillEmpty } from './modules/empty-detect.js';
+import { renderEmptyStep } from './ui/empty-step.js';
 import { buildCountryMaps, detectCountryFromEmail, detectCountryFromPhone, resolveFromColumn, formatPhone } from './modules/country.js';
 import { renderStep3, renderStep4, renderStep5, renderStep6, renderStep7, renderStep7NoEmpresa, renderStep8, renderStep8ColSelector, renderStep9, renderStep9Progress, renderStep9ProgressThinking, renderStep10, renderStep10OllamaStatus, renderStep10Progress, renderStep11, renderStep11Progress, renderSummary, renderTestPatternPanel, resetStep8Filter, renderFieldSelect, renderFlowSelect, renderAnalysis, setHomoLibEditorOpen, setTagLibEditorOpen, renderC10ResultsOnly, updateC10ResultRow } from './ui/steps.js';
 import { groupTagResults, buildTagValue } from './modules/tags.js';
@@ -795,10 +797,26 @@ function runCsvAnalysis() {
 }
 
 // Columnas a homologar; lo usan el análisis y el paso de homologación
-function _detectHomolog() {
+// Columnas que ya tienen su propio paso
+function _ownStepCols() {
   const { csv, colIdx, confirmedEmpresaIdx, confirmedPaisIdx, confirmedTelIdx, confirmedNombreIdx, confirmedApellidoIdx } = getState();
   const exclude = new Set([colIdx, confirmedEmpresaIdx, confirmedPaisIdx, confirmedTelIdx, confirmedNombreIdx, confirmedApellidoIdx]);
   csv.headers.forEach((h, i) => { if (/^(tags?|etiquetas?|nombres?|apellidos?)$/i.test((h || '').trim())) exclude.add(i); });
+  return exclude;
+}
+
+// El email nunca se completa; los campos con paso propio se listan pero no se recomiendan
+function _listEmpty() {
+  const { csv, colIdx, dupExcluded, testExcluded } = getState();
+  return listEmptyColumns(csv.headers, csv.rows, { hidden: new Set([colIdx]), noRecommend: _ownStepCols() },
+    _skippedRows(dupExcluded, testExcluded));
+}
+
+const _skippedRows = (dupExcluded, testExcluded) => new Set([...(dupExcluded || []), ...(testExcluded || [])]);
+
+function _detectHomolog() {
+  const { csv } = getState();
+  const exclude = _ownStepCols();
   const step = Math.max(1, Math.ceil(csv.rows.length / 5000));
   const sample = step > 1 ? csv.rows.filter((_, i) => i % step === 0) : csv.rows;
   return detectHomologColumns(csv.headers, sample, exclude);
@@ -855,6 +873,10 @@ async function goAnalysis() {
   }
   _hideWorkerProgress();
 
+  // El worker cuenta solo las filas con email
+  stats.total   = csv.rows.filter(r => r.some(c => (c || '').trim())).length;
+  stats.okTotal = Math.max(0, stats.total - stats.fixTotal);
+
   // El worker no detecta la columna de etiquetas (operación liviana, se resuelve acá)
   stats.tagCol = { hasCol: tagColIdx >= 0, colName: tagColIdx >= 0 ? csv.headers[tagColIdx] : null };
   suggested.fieldtags = tagColIdx >= 0;
@@ -862,6 +884,12 @@ async function goAnalysis() {
   const homolItems = _detectHomolog();
   stats.homolog = { cols: homolItems.length, items: homolItems };
   suggested.fieldhomol = homolItems.length > 0;
+
+  setState({ dupExcluded: new Set(), testExcluded: new Set(), emptyFills: [] });
+  const emptyCols  = _listEmpty();
+  const emptyItems = emptyCols.filter(c => c.recommended);
+  stats.emptyfill = { items: emptyItems, others: emptyCols.length - emptyItems.length };
+  suggested.emptyfill = emptyItems.length > 0;
 
   // Reglas sigue a Validación y Dominios; cada uno se activa según sus propios issues
   const enabledSteps = { ...suggested, rules: suggested.validation || suggested.domains };
@@ -916,7 +944,7 @@ function _goPrevEnabled(currentId) {
 }
 
 function _goById(id) {
-  const map = { rules: goStep2, validation: goStep3, domains: goStep4, duplicates: goStep5, keywords: goStep6, company: goStep7, country: goStep8, fieldhomol: goStep10, nameai: goStep9, fieldtags: goStep11 };
+  const map = { rules: goStep2, validation: goStep3, domains: goStep4, duplicates: goStep5, keywords: goStep6, company: goStep7, country: goStep8, fieldhomol: goStep10, emptyfill: goEmptyFill, nameai: goStep9, fieldtags: goStep11 };
   map[id]?.();
 }
 
@@ -2700,8 +2728,10 @@ function _homoApplyAndRepeat() {
   const completados = (homoResults || []).filter(r => r.canonical).reduce((a, r) => a + r.rowIdxs.length, 0);
   const total       = (homoResults || []).reduce((a, r) => a + r.rowIdxs.length, 0);
   const sessionNum  = homoSessionCount + 1; // 1-based para la primera sesión
-  const label       = sessionNum === 1 ? '08' : `08/0${sessionNum}`;
-  const nextLabel   = `08/0${sessionNum + 1}`;
+  // Parte del número que la barra de pasos le asignó a la tarjeta
+  const stepNum     = (document.querySelector('#ct10 .card-num')?.textContent || '').split('/')[0];
+  const label       = sessionNum === 1 ? stepNum : `${stepNum}/0${sessionNum}`;
+  const nextLabel   = `${stepNum}/0${sessionNum + 1}`;
 
   // Construir tabla de resultados para el toggle "Ver"
   const srcHdrs = (homoSrcCols || []).map((fi, idx) => {
@@ -3293,6 +3323,7 @@ async function showSummary() {
     tagManual:    (tagResults || []).filter(r => r.status === 'manual' && r.tag).reduce((a, r) => a + r.rowIdxs.length, 0),
     tagCompleted: (tagResults || []).filter(r => r.tag).reduce((a, r) => a + r.rowIdxs.length, 0),
     tagGlobalTag: (tagGlobalTag || '').trim(),
+    emptyFills:   getState().emptyFills || [],
     nameaiNombresIA:   nameaiItems.filter(i => i.needsNom   && i.aiNombre   && i.editNombre   === i.aiNombre).length,
     nameaiApellidosIA: nameaiItems.filter(i => i.needsApell && i.aiApellido && i.editApellido === i.aiApellido).length,
     nameaiManualN:     nameaiItems.filter(i => i.editNombre   && i.editNombre   !== (i.origNombre   || '') && i.editNombre   !== (i.aiNombre   || '')).length,
@@ -3483,7 +3514,7 @@ function setupNavButtons() {
   _initTheme();
   $('btn-restart').addEventListener('click', () => {
     resetSession();
-    ['c-fields','c-analysis','c-flow','c2','c3','c4','c5','c6','c7','c8','c10','c9','c11'].forEach(id => { hide(id); lock(id); });
+    ['c-fields','c-analysis','c-flow','c2','c3','c4','c5','c6','c7','c8','c10','c9','c12','c11'].forEach(id => { hide(id); lock(id); });
     hide('res-card'); hide('cfg1'); hide('csv-preview1'); show('dz');
     $('fi').value = '';
     hide('wz');
@@ -3949,6 +3980,75 @@ function _initLearningModal() {
 //  PASO 11 — ETIQUETAS DE CAMPO
 // ════════════════════════════════════════════════════════════
 let _tagAbortCtrl = null;
+
+function goEmptyFill() {
+  const { enabledSteps } = getState();
+  if (enabledSteps.emptyfill === false) { _goNextEnabled('emptyfill'); return; }
+  setWizardStep('emptyfill');
+  show('c12'); unlock('c12');
+
+  const items = _listEmpty();
+  setState({
+    emptyItems:   items,
+    emptyActive:  new Set(items.filter(i => i.recommended).map(i => i.colIdx)),
+    emptyChoices: Object.fromEntries(items.map(i => [i.colIdx, {
+      mode: i.values.length ? 'value' : 'custom', value: i.values[0] || '', selected: new Set(), overrides: {},
+    }])),
+    emptyFills: [],
+  });
+
+  renderEmptyStep({
+    items,
+    headers: getState().csv.headers,
+    rows:    getState().csv.rows,
+    getActive: () => getState().emptyActive,
+    getChoice: colIdx => getState().emptyChoices[colIdx],
+    setActive: (colIdx, on) => {
+      const next = new Set(getState().emptyActive);
+      on ? next.add(colIdx) : next.delete(colIdx);
+      setState({ emptyActive: next });
+    },
+    setChoice: (colIdx, patch) => {
+      const { emptyChoices } = getState();
+      setState({ emptyChoices: { ...emptyChoices, [colIdx]: { ...emptyChoices[colIdx], ...patch } } });
+    },
+    preview: colIdx => {
+      const { csv, emptyChoices, dupExcluded, testExcluded } = getState();
+      const choice = emptyChoices[colIdx];
+      return fillEmpty(csv.rows, colIdx, choice.selected, choice, _skippedRows(dupExcluded, testExcluded)).filled;
+    },
+    onSkip: () => _skipStep('emptyfill'),
+    onApply: _applyEmptyFill,
+  });
+  _scrollToCard($('c12'));
+}
+
+function _applyEmptyFill() {
+  const { csv, emptyItems, emptyActive, emptyChoices, dupExcluded, testExcluded } = getState();
+  const skip = _skippedRows(dupExcluded, testExcluded);
+  let rows = csv.rows;
+  const fills = [];
+  for (const item of emptyItems) {
+    if (!emptyActive.has(item.colIdx)) continue;
+    const choice = emptyChoices[item.colIdx];
+    const result = fillEmpty(rows, item.colIdx, choice.selected, choice, skip);
+    rows = result.rows;
+    if (!result.count) continue;
+    const manual = [...result.filled.keys()].filter(ri => choice.overrides[ri]).length;
+    const parts = [];
+    if (result.count > manual) parts.push(choice.mode === 'prev' ? t('empty.opt_prev') : choice.value.trim());
+    if (manual) parts.push(t('empty.manual', manual));
+    fills.push({ header: item.header, count: result.count, value: parts.join(' + ') });
+  }
+  const newCsv = { ...csv, rows };
+  setState({ csv: newCsv, emptyFills: fills });
+  if (fills.length) {
+    broadcastCsvUpdate(newCsv);
+    toast(t('empty.applied', fills.reduce((a, f) => a + f.count, 0)));
+  }
+  _enableStep('emptyfill');
+  _goNextEnabled('emptyfill');
+}
 
 async function goStep11() {
   const { enabledSteps } = getState();

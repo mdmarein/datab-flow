@@ -63,6 +63,7 @@ export const FLOW_STEPS = [
   { id: 'company',    label: 'Empresa',   group: 'corregir',  required: false, card: 'c7' },
   { id: 'country',    label: 'País/Tel',  group: 'corregir',  required: false, card: 'c8' },
   { id: 'fieldhomol', label: 'Campos',    group: 'homologar', required: false, card: 'c10' },
+  { id: 'emptyfill',  label: 'Vacíos',    group: 'homologar', required: false, card: 'c12' },
   { id: 'fieldtags',  label: 'Etiquetas', group: 'homologar', required: false, card: 'c11' },
 ];
 export const DEFAULT_ENABLED_STEPS = Object.fromEntries(FLOW_STEPS.map(s => [s.id, true]));
