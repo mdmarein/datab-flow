@@ -232,6 +232,20 @@ function _resolveLocalhost(url) {
   return url.replace(/\blocalhost(?=[:\/]|$)/, '127.0.0.1');
 }
 
+// Proveedores que no son Ollama: se consulta su lista de modelos. La clave solo va a la URL guardada
+async function _openAIAvailable(base, provider) {
+  const headers = {};
+  if (provider?.apiKey && provider.apiKey !== 'ollama') {
+    headers['Authorization'] = `Bearer ${provider.apiKey}`;
+    if (/\/\/api\.anthropic\.com/.test(base)) {
+      headers['x-api-key'] = provider.apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+    }
+  }
+  const res = await fetch(`${base}/v1/models`, { headers, signal: AbortSignal.timeout(5000) });
+  return res.ok;
+}
+
 // ── API Routes ───────────────────────────────────────────────
 const API = {
 
@@ -535,7 +549,7 @@ const API = {
       const tid  = setTimeout(() => ctrl.abort(), 5000);
       const r    = await fetch(`${base}/api/tags`, { signal: ctrl.signal });
       clearTimeout(tid);
-      if (!r.ok) { json(res, 200, { ok: false }); return; }
+      if (!r.ok) { json(res, 200, { ok: await _openAIAvailable(base, providers.find(p => p.url === providerUrl)) }); return; }
       // 2. Verificar si el modelo ya está cargado en memoria (ps es instantáneo)
       try {
         const psCtrl = new AbortController();

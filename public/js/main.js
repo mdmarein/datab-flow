@@ -29,7 +29,7 @@ import { renderEmptyStep } from './ui/empty-step.js';
 import { buildCountryMaps, detectCountryFromEmail, detectCountryFromPhone, resolveFromColumn, formatPhone, phoneIssue, isInternational } from './modules/country.js';
 import { renderStep3, renderStep4, renderStep5, renderStep6, renderStep7, renderStep7NoEmpresa, renderStep8, renderStep8ColSelector, renderStep9, renderStep9Progress, renderStep9ProgressThinking, renderStep10, renderStep10OllamaStatus, renderStep10Progress, renderStep11, renderStep11Progress, renderSummary, renderTestPatternPanel, resetStep8Filter, renderFieldSelect, renderFlowSelect, renderAnalysis, setHomoLibEditorOpen, setTagLibEditorOpen, renderC10ResultsOnly, updateC10ResultRow } from './ui/steps.js';
 import { groupTagResults, buildTagValue } from './modules/tags.js';
-import { checkOllamaAvailable, extractNameParts, analyzeFieldValues, callAI } from './modules/ai.js';
+import { checkOllamaAvailable, extractNameParts, analyzeFieldValues, callAI, parseJSONReply, cleanTagReply } from './modules/ai.js';
 import { t, applyI18n, LANG } from './modules/i18n.js';
 import { openLLMModal, closeLLMModal } from './modules/llm-config.js';
 import { openCsvEditor, closeCsvEditor, setFieldSelectRefresh, buildEditorOverlay, setSummaryRefresh } from './ui/csv-editor.js';
@@ -2558,10 +2558,8 @@ async function _homoGenLibSingle(fieldData, providerId, promptData) {
   ).join('\n\n');
   const result = await callAI(template.replace('{{FIELD_VALUES}}', fieldValuesStr), { providerId, promptKey });
   if (!result?.ok) return null;
-  try {
-    const parsed = JSON.parse(result.text);
-    return (parsed.library || []).map(e => ({ canonical: e.canonical || '', variants: e.variants || [] }));
-  } catch { return null; }
+  const parsed = parseJSONReply(result.text);
+  return parsed?.library ? parsed.library.map(e => ({ canonical: e.canonical || '', variants: e.variants || [] })) : null;
 }
 
 async function _homoGenLibChunked(fieldData, providerId, promptData) {
@@ -2594,7 +2592,9 @@ async function _homoGenLibChunked(fieldData, providerId, promptData) {
     const fvStr  = chunks[ci].map(f => `Campo "${f.name}":\n${f.values.join('\n')}`).join('\n\n');
     const result = await callAI(genTpl.replace('{{FIELD_VALUES}}', fvStr), { providerId, promptKey: genKey });
     if (!result?.ok) return null;
-    try { const p = JSON.parse(result.text); if (p.library) partials.push(p.library); } catch { return null; }
+    const p = parseJSONReply(result.text);
+    if (!p) return null;
+    if (p.library) partials.push(p.library);
   }
 
   renderStep9Progress(total, total);
@@ -2603,10 +2603,8 @@ async function _homoGenLibChunked(fieldData, providerId, promptData) {
     { providerId, promptKey: mergeKey }
   );
   if (!mergeResult?.ok) return null;
-  try {
-    const parsed = JSON.parse(mergeResult.text);
-    return (parsed.library || []).map(e => ({ canonical: e.canonical || '', variants: e.variants || [] }));
-  } catch { return null; }
+  const parsed = parseJSONReply(mergeResult.text);
+  return parsed?.library ? parsed.library.map(e => ({ canonical: e.canonical || '', variants: e.variants || [] })) : null;
 }
 
 async function _homoRunHomolog() {
@@ -2630,8 +2628,10 @@ async function _homoRunHomolog() {
 
   // Excluir combinaciones sin valor real — no tiene sentido pedirle a la IA que homologue un campo vacío
   const pending = (homoResults || []).filter(r => r.status === 'pending' && r.srcValues.some(v => (v || '').trim()));
-  let done = 0;
+  let done = 0, failed = 0, inARow = 0, lastError = '';
   renderStep9Progress(0, pending.length);
+  // Solo valen los canónicos de la librería, escritos como están en ella
+  const canonicals = new Map(homoLibEntries.map(e => [normalizeTerm(e.canonical), e.canonical]));
 
   for (const result of pending) {
     if (signal.aborted) break;
@@ -2643,13 +2643,20 @@ async function _homoRunHomolog() {
     if (signal.aborted) break;
     // Re-verificar: el usuario puede haber editado mientras esperábamos la respuesta de la IA
     if (result.status === 'manual') { done++; renderStep9Progress(done, pending.length); continue; }
-    if (aiResult?.ok) {
-      try {
-        const parsed     = JSON.parse(aiResult.text);
-        result.canonical = parsed.canonical || null;
-      } catch { result.canonical = null; }
-    } else { result.canonical = null; }
-    result.status = 'done';
+    const parsed = aiResult?.ok ? parseJSONReply(aiResult.text) : null;
+    if (!parsed) {
+      // Queda pendiente para reintentar; con 3 fallos seguidos no tiene sentido seguir
+      failed++; inARow++; done++;
+      lastError = aiResult?.ok ? t('ai.bad_reply') : aiResult?.error || '';
+      renderStep9Progress(done, pending.length);
+      if (inARow >= 3) break;
+      continue;
+    }
+    inARow = 0;
+    const known = parsed.canonical ? canonicals.get(normalizeTerm(parsed.canonical)) : null;
+    result.canonical = known || null;
+    result.status = parsed.canonical && !known ? 'review' : 'done';
+    if (result.status === 'review') result.candidates = [String(parsed.canonical)];
     done++;
     const { homoResults: cur, homoSrcCols: sc, csv: curCsv } = getState();
     setState({ homoResults: [...cur] });
@@ -2662,6 +2669,7 @@ async function _homoRunHomolog() {
   }
 
   renderStep9Progress(0, 0);
+  if (failed && !signal.aborted) toast(t('ai.failed', failed, lastError), 'warn');
   if (cancelBtn) cancelBtn.style.display = 'none';
   if (runBtn)    runBtn.style.display    = '';
   _homoAbortCtrl = null;
@@ -4083,14 +4091,18 @@ async function goStep11() {
   _renderStep11Full();
   _scrollToCard($('c11'));
 
-  // Verificar proveedor AI disponible
-  const { aiProviders, selectedProviderId } = getState();
-  const provider = (aiProviders || []).find(p => p.id === selectedProviderId);
-  if (provider) {
-    const ok = await checkOllamaAvailable(provider?.url);
-    setState({ aiStatus11: ok === true ? 'ok' : ok === 'cold' ? 'cold' : 'error' });
-    _renderStep11Full();
+  // Cargar proveedores: se puede llegar acá sin haber pasado por Homologación
+  let aiProviders = getState().aiProviders || [];
+  if (!aiProviders.length) {
+    const cfg = await fetch('/api/ai-config').then(r => r.json()).catch(() => ({}));
+    aiProviders = Array.isArray(cfg.providers) ? cfg.providers : [];
+    setState({ aiProviders });
   }
+  const provider = aiProviders.find(p => p.id === getState().selectedProviderId) || aiProviders[0];
+  if (provider) setState({ selectedProviderId: provider.id });
+  const ok = provider ? await checkOllamaAvailable(provider.url) : false;
+  setState({ aiStatus11: ok === true ? 'ok' : ok === 'cold' ? 'cold' : 'error' });
+  _renderStep11Full();
 }
 
 function _renderStep11Full() {
@@ -4257,18 +4269,23 @@ async function _tagsRunAI() {
   const libSummary = tagLibEntries.map(e => `"${e.value}" → "${e.tag}"`).join(', ');
   const promptBase = tagPromptMatch || `Dado el valor de campo "{{VALUE}}" y la librería de tags [${libSummary}], sugerí el tag más apropiado. Si no encontrás un match razonable respondé con vacío. Solo respondé con el tag, sin explicaciones.`;
 
-  let done = 0;
+  let done = 0, failed = 0, inARow = 0, lastError = '';
+  const signal = _tagAbortCtrl.signal;
+  const promptKey = LANG === 'en' ? 'tagMatch_en' : 'tagMatch';
   for (const group of unmatched) {
-    if (_tagAbortCtrl?.signal.aborted) break;
+    if (signal.aborted) break;
     const prompt = promptBase.replace('{{VALUE}}', group.value);
-    try {
-      const resp = await callAI(prompt, { signal: _tagAbortCtrl?.signal, providerId: provider.id });
-      const tag  = (resp || '').trim().replace(/^["']|["']$/g, '');
-      const ri   = baseResults.findIndex(r => r.value === group.value);
-      if (ri >= 0) {
-        baseResults[ri] = { ...baseResults[ri], tag: tag || '', status: tag ? 'ia' : 'no-match' };
-      }
-    } catch {}
+    const resp = await callAI(prompt, { signal, providerId: provider.id, promptKey });
+    if (signal.aborted) break;
+    if (resp.ok) {
+      inARow = 0;
+      const tag = cleanTagReply(resp.text);
+      const ri  = baseResults.findIndex(r => r.value === group.value);
+      if (ri >= 0) baseResults[ri] = { ...baseResults[ri], tag, status: tag ? 'ia' : 'no-match' };
+    } else {
+      failed++; inARow++; lastError = resp.error;
+      if (inARow >= 3) break;
+    }
     done++;
     renderStep11Progress(done, unmatched.length);
     setState({ tagResults: [...baseResults] });
@@ -4276,6 +4293,7 @@ async function _tagsRunAI() {
   }
 
   renderStep11Progress(0, 0);
+  if (failed && !signal.aborted) toast(t('ai.failed', failed, lastError), 'warn');
   if (cancelBtn) cancelBtn.style.display = '';
   if (runBtn)    runBtn.style.display    = 'none';
   _tagAbortCtrl = null;

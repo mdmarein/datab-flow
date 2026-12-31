@@ -6,7 +6,7 @@
 
 **Cleaning | Transformation | Governance**
 
-![version](https://img.shields.io/badge/version-2.1.4-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
+![version](https://img.shields.io/badge/version-2.1.5-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
 
 **English version:** [README.en.md](README.en.md)
 
@@ -367,6 +367,8 @@ La configuración se guarda en `data/ai-config.json` y se gestiona desde el bot�
 - `model` — nombre del modelo a usar
 - `apiKey` — clave de API (para proveedores en la nube) o cualquier texto para uso local
 - `providers` — lista de configuraciones disponibles para elegir desde la interfaz
+
+Con un proveedor que no corre en tu computadora, los pasos de IA muestran un aviso: Nombres envía email, nombre y apellido; Homologación y Etiquetas envían los valores del campo y la librería. Con Ollama local no sale ningún dato.
 
 ### Opciones de configuración
 

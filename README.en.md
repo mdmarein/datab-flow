@@ -6,7 +6,7 @@
 
 **Cleaning | Transformation | Governance**
 
-![version](https://img.shields.io/badge/version-2.1.4-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
+![version](https://img.shields.io/badge/version-2.1.5-blue) ![license](https://img.shields.io/badge/license-AGPL--3.0-green) ![node](https://img.shields.io/badge/node-%3E%3D14-brightgreen)
 
 **Versión en español:** [README.md](README.md)
 
@@ -367,6 +367,8 @@ Configuration is stored in `data/ai-config.json` and managed from the **LLM** bu
 - `model` — the model name to use
 - `apiKey` — API key (for cloud providers) or any placeholder text for local use
 - `providers` — list of available configurations to pick from in the UI
+
+With a provider that does not run on your computer, the AI steps show a warning: Names sends email, first and last name; Homologation and Tags send the field values and the library. With local Ollama no data leaves your machine.
 
 ### Setup options
 

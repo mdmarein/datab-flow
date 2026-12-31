@@ -32,6 +32,27 @@ export async function callAI(prompt, { signal, providerId, promptKey, maxTokens 
   }
 }
 
+// Los modelos suelen envolver el JSON en texto o en un bloque de código
+export function parseJSONReply(text) {
+  const s = String(text || '');
+  const from = s.indexOf('{'), to = s.lastIndexOf('}');
+  if (from < 0 || to < from) return null;
+  try { return JSON.parse(s.slice(from, to + 1)); } catch { return null; }
+}
+
+// Respuesta a la sugerencia de un tag: una línea corta; "vacío" y similares no son un tag
+export function cleanTagReply(text) {
+  const tag = String(text || '').trim().replace(/^["'`]+|["'`.]+$/g, '').trim();
+  const none = /^\(?\s*(vac[ií]o|empty|ninguno|ninguna|none|null|n\/a|-+)?\s*\)?$/i.test(tag);
+  return none || tag.includes('\n') || tag.length > 60 ? '' : tag;
+}
+
+// ¿El proveedor está fuera de esta máquina?
+export function isRemoteProvider(url) {
+  try { return !/^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0)$/.test(new URL(url).hostname); }
+  catch { return false; }
+}
+
 const DEFAULT_PROMPT = `Contact:
   Email: {{EMAIL}}
   First name: {{NOMBRE}}

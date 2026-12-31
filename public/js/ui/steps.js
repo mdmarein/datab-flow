@@ -3,6 +3,7 @@
  * DataB Flow · Cleaning | Transformation | Governance · © 2026 mdmarein · GNU AGPLv3
  */
 
+import { isRemoteProvider } from '../modules/ai.js';
 import { getState, setState } from '../modules/state.js';
 import { $, esc, show, hide, pct, truncate, syncCheckAll, providerBadge, toast } from '../modules/utils.js';
 import { buildExcluded, findDuplicates } from '../modules/duplicates.js';
@@ -2050,6 +2051,14 @@ export function renderStep9({
   _renderC10Actions({ homoResults, homoLibEntries, homoSrcCols, homoTargetMode, homoTargetName, homoTargetColIdx, homoSessionCount });
 }
 
+// Aviso cuando los datos de los contactos se envían fuera de la máquina
+function _remoteWarning(el, providers, selectedId) {
+  const provider = providers.find(p => p.id === selectedId) || providers[0];
+  if (!provider || !isRemoteProvider(provider.url)) return;
+  el.insertAdjacentHTML('beforeend',
+    `<div style="font-size:11px;color:var(--warn);margin:6px 0 10px">⚠ ${esc(t('ai.remote_warning', new URL(provider.url).hostname))}</div>`);
+}
+
 function _renderC10AIStatus(status, providers, selectedId, onProviderChange) {
   const el = $('c10-ai-status');
   if (!el) return;
@@ -2095,6 +2104,7 @@ function _renderC10AIStatus(status, providers, selectedId, onProviderChange) {
     $('btn-retry-homo')?.addEventListener('click', () => _homoCallbacks.onRetryHomo?.());
   }
 
+  _remoteWarning(el, providers, selectedId);
   $('c10-provider-select')?.addEventListener('change', e => onProviderChange?.(e.target.value));
 }
 
@@ -2917,6 +2927,7 @@ export function renderStep10OllamaStatus(status, providers = [], selectedId = ''
     if (analyzeBtn) analyzeBtn.disabled = true;
   }
 
+  _remoteWarning(el, providers, selectedId);
   $('c9-provider-select')?.addEventListener('change', e => onProviderChange?.(e.target.value));
 }
 
@@ -3462,6 +3473,7 @@ export function renderStep11({
       aiEl.innerHTML = `<div class="ollama-banner ollama-error"><div class="ollama-err-hdr" style="display:flex;align-items:center;gap:10px"><span class="ollama-dot ollama-dot-err"></span>${selHtml}<span style="font-size:11px;color:var(--red);margin-left:2px">${t('ai.no_response')}</span></div><div class="ollama-instructions">${model?`<code>ollama run ${esc(model)}</code>`:''}<button class="btn btn-g btn-xs" id="btn-retry-tags">${t('ai.retry')}</button></div></div>`;
       $('btn-retry-tags')?.addEventListener('click', () => _tagCallbacks.onRetryAI?.());
     }
+    _remoteWarning(aiEl, providers, selectedId);
     $('c11-provider-select')?.addEventListener('change', e => onProvider11Change?.(e.target.value));
   }
 
