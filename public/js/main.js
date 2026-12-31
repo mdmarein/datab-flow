@@ -22,6 +22,7 @@ import {
 import { BASE_JUNK_COMPANIES, BASE_WHITELIST, FIX_TYPES, FLOW_STEPS, DEFAULT_ENABLED_STEPS } from './modules/config.js';
 import { buildJunkSet, isCompanyJunk, applyHomologateRules } from './modules/state.js';
 import { detectHomologColumns } from './modules/homol-detect.js';
+import { remapColumnState } from './modules/columns.js';
 import { createMatcher, normalizeTerm } from './modules/homol-match.js';
 import { listEmptyColumns, fillEmpty } from './modules/empty-detect.js';
 import { renderEmptyStep } from './ui/empty-step.js';
@@ -31,7 +32,7 @@ import { groupTagResults, buildTagValue } from './modules/tags.js';
 import { checkOllamaAvailable, extractNameParts, analyzeFieldValues, callAI } from './modules/ai.js';
 import { t, applyI18n, LANG } from './modules/i18n.js';
 import { openLLMModal, closeLLMModal } from './modules/llm-config.js';
-import { openCsvEditor, closeCsvEditor, setFieldSelectRefresh, buildEditorOverlay } from './ui/csv-editor.js';
+import { openCsvEditor, closeCsvEditor, setFieldSelectRefresh, buildEditorOverlay, setSummaryRefresh } from './ui/csv-editor.js';
 import {
   broadcastCsvUpdate, sendStateResponse, onEditorReady, onEditorOp, broadcastTheme, broadcastLang,
   broadcastOverlayUpdate,
@@ -98,6 +99,7 @@ async function init() {
   setupRulesPanel();
   setupNavButtons();
   _setupEditorBroadcast();
+  setSummaryRefresh(_refreshSummary);
   setFieldSelectRefresh(() => _refreshFieldSelect());
 
   // Cargar presets de formato del servidor (no bloquea el init)
@@ -3207,11 +3209,7 @@ async function showSummary() {
     homoResults, homoSessionSummaries,
     tagResults, tagGlobalTag,
     filename, learning } = getState();
-  const { finalRows, changeLog, dupLog, testLog } = buildFinalRows(
-    csv, colIdx, valItems, domItems, dupExcluded, testExcluded, empresaIdx, companyNorms,
-    step8Items, paisIdx, telIdx, fieldNorms, fieldSelectedCols, nameaiItems, nameaiIdx, apellaiIdx
-  );
-  setState({ _finalRows: finalRows, _changeLog: changeLog, _dupLog: dupLog, _testLog: testLog });
+  const { finalRows, changeLog, dupLog, testLog } = _buildFinal();
 
   // Registrar preferencias de columnas — solo si el paso de duplicados se ejecutó
   // (si fue skipeado, dupCols queda vacío y guardar [] corrompería la preferencia)
@@ -3348,10 +3346,31 @@ async function showSummary() {
   // Insights comparativos
   const insights = generateInsights(updatedLearning, stats);
 
-  renderSummary({ stats, finalRows, changeLog, dupLog, testLog, insights, csv, colIdx, fieldSelectedCols, homoSessionSummaries: homoSessionSummaries || [], tagGlobalTag: (tagGlobalTag||'').trim() });
+  _summaryArgs = { stats, finalRows, changeLog, dupLog, testLog, insights, csv, colIdx, fieldSelectedCols, homoSessionSummaries: homoSessionSummaries || [], tagGlobalTag: (tagGlobalTag||'').trim() };
+  renderSummary(_summaryArgs);
   setWizardStep('summary');
   show('res-card');
   _scrollToCard($('res-card'));
+}
+
+// Se recalcula siempre: el Editor puede haber cambiado el archivo después del resumen
+function _buildFinal() {
+  const { csv, colIdx, valItems, domItems, dupExcluded, testExcluded, empresaIdx, companyNorms,
+          step8Items, paisIdx, telIdx, fieldNorms, fieldSelectedCols, nameaiItems, nameaiIdx, apellaiIdx } = getState();
+  const result = buildFinalRows(
+    csv, colIdx, valItems, domItems, dupExcluded, testExcluded, empresaIdx, companyNorms,
+    step8Items, paisIdx, telIdx, fieldNorms, fieldSelectedCols, nameaiItems, nameaiIdx, apellaiIdx
+  );
+  setState({ _finalRows: result.finalRows, _changeLog: result.changeLog, _dupLog: result.dupLog, _testLog: result.testLog });
+  return result;
+}
+
+// Vuelve a dibujar la vista previa del resumen, si ya se había mostrado
+let _summaryArgs = null;
+function _refreshSummary() {
+  if (!_summaryArgs || !getState()._finalRows) return;
+  const { csv } = getState();
+  renderSummary({ ..._summaryArgs, ..._buildFinal(), csv });
 }
 
 function _exportDomainCorrections() {
@@ -3381,8 +3400,9 @@ function _exportDomainCorrections() {
 }
 
 function exportMain() {
+  if (!getState()._finalRows) return;
+  _buildFinal();
   const { _finalRows, csv, filename, selectedColumns } = getState();
-  if (!_finalRows) return;
   const keepCols = selectedColumns?.length ? selectedColumns : csv.headers.map((_, i) => i);
   const headers  = keepCols.map(i => csv.headers[i]);
   const rows     = _finalRows.map(({ row }) => keepCols.map(i => row[i]));
@@ -3391,6 +3411,7 @@ function exportMain() {
 }
 
 function exportUnifiedLog() {
+  if (getState()._finalRows) _buildFinal();
   const { _finalRows, _dupLog, _testLog, csv, csvOriginal, filename,
           fieldSelectedCols } = getState();
   if (!_finalRows) { toast(t('toast.summary_first'), 'warn'); return; }
@@ -3719,7 +3740,8 @@ function _applyEditorOp(op, csv, prepHistory, editorDeletedCols, editorAddedCols
     newCsv     = prev.csv;
     newDeleted = prev.editorDeletedCols;
     newAdded   = prev.editorAddedCols;
-    setState({ csv: newCsv, prepHistory: hist, editorDeletedCols: newDeleted, editorAddedCols: newAdded });
+    setState({ csv: newCsv, prepHistory: hist, editorDeletedCols: newDeleted, editorAddedCols: newAdded,
+      editorDisplayCols: prev.editorDisplayCols ?? null });
   } else if (op.type === 'set_csv') {
     if (!op.csv) return;
     newCsv = op.csv;
@@ -3730,6 +3752,7 @@ function _applyEditorOp(op, csv, prepHistory, editorDeletedCols, editorAddedCols
     csv: { headers: [...csv.headers], rows: csv.rows.map(r => [...r]), sep: csv.sep },
     editorDeletedCols: new Set(editorDeletedCols),
     editorAddedCols:   new Set(editorAddedCols),
+    editorDisplayCols: getState().editorDisplayCols,
   });
   if (hist.length > 30) hist.shift();
 
@@ -3737,7 +3760,7 @@ function _applyEditorOp(op, csv, prepHistory, editorDeletedCols, editorAddedCols
     case 'split': {
       const { csv: c } = splitColumn(csv, op.colIdx, op.delimiter);
       newCsv = c;
-      (op.addedNames || []).forEach(n => newAdded.add(n));
+      c.headers.slice(op.colIdx + 1, op.colIdx + 1 + c.headers.length - csv.headers.length).forEach(n => newAdded.add(n));
       break;
     }
     case 'delete': {
@@ -3761,8 +3784,8 @@ function _applyEditorOp(op, csv, prepHistory, editorDeletedCols, editorAddedCols
     }
     case 'add_col':
       newCsv = addColumn(csv, op.name);
-      newAdded.add(op.name);
-      newDeleted.delete(op.name);
+      newAdded.add(newCsv.headers[0]);
+      newDeleted.delete(newCsv.headers[0]);
       break;
     case 'reorder':
       newCsv = reorderColumns(csv, op.newOrder);
@@ -3793,7 +3816,7 @@ function _applyEditorOp(op, csv, prepHistory, editorDeletedCols, editorAddedCols
     }
     case 'add_text': {
       let c = csv;
-      for (const ci of (op.colIdxs || [])) c = applyAddText(c, ci, op.text, op.position, op.skipEmpty);
+      for (const ci of (op.colIdxs || [])) c = applyAddText(c, ci, op.text, op.position, op.skipEmpty, op.betweenN);
       newCsv = c;
       break;
     }
@@ -3829,40 +3852,8 @@ function _applyEditorOp(op, csv, prepHistory, editorDeletedCols, editorAddedCols
   if (_isCellEdit) _invalidateOverlayForCellMain(op.rowIdx, op.colIdx, op.value);
   } // end else (normal op)
 
-  // Recompute all confirmed field indices from stored names; fallback al CSV viejo si no hay nombre guardado
-  const { emailColName: eName,
-          confirmedNombreIdx: _nIdx,   confirmedNombreColName,
-          confirmedApellidoIdx: _aIdx, confirmedApellidoColName,
-          confirmedEmpresaIdx: _eIdx,  confirmedEmpresaColName,
-          confirmedTelIdx: _tIdx,      confirmedTelColName,
-          confirmedPaisIdx: _pIdx,     confirmedPaisColName,
-          selectedColumnNames } = getState();
-  const _resolveName = (storedName, idx) =>
-    storedName ?? (idx != null && idx >= 0 ? csv.headers[idx] : null);
-  const _reIdx = name => (name != null ? newCsv.headers.indexOf(name) : null);
-  const nName = _resolveName(confirmedNombreColName,   _nIdx);
-  const aName = _resolveName(confirmedApellidoColName, _aIdx);
-  const eNameC = _resolveName(confirmedEmpresaColName, _eIdx);
-  const tName = _resolveName(confirmedTelColName,      _tIdx);
-  const pName = _resolveName(confirmedPaisColName,     _pIdx);
-  if (eName) {
-    const nameIdx = newCsv.headers.indexOf(eName);
-    if (nameIdx >= 0) setState({ colIdx: nameIdx });
-  }
-  setState({
-    confirmedNombreIdx:       _reIdx(nName),  confirmedNombreColName:   nName,
-    confirmedApellidoIdx:     _reIdx(aName),  confirmedApellidoColName: aName,
-    confirmedEmpresaIdx:      _reIdx(eNameC), confirmedEmpresaColName:  eNameC,
-    confirmedTelIdx:          _reIdx(tName),  confirmedTelColName:      tName,
-    confirmedPaisIdx:         _reIdx(pName),  confirmedPaisColName:     pName,
-  });
-  // Recomputar selectedColumns desde nombres guardados; sincronizar nombres con nuevo CSV
-  if (selectedColumnNames) {
-    const newSel = selectedColumnNames.map(n => newCsv.headers.indexOf(n)).filter(i => i >= 0);
-    const newCols = newSel.length === newCsv.headers.length ? null : newSel;
-    const newNames = newCols ? newCols.map(i => newCsv.headers[i]) : null;
-    setState({ selectedColumns: newCols, selectedColumnNames: newNames });
-  }
+  setState(remapColumnState(getState(), csv, newCsv));
+  _refreshSummary();
 
   broadcastCsvUpdate(newCsv, getState().editorDisplayCols || null);
 
@@ -4036,9 +4027,10 @@ function _applyEmptyFill() {
   let rows = csv.rows;
   const fills = [];
   for (const item of emptyItems) {
-    if (!emptyActive.has(item.colIdx)) continue;
+    const at = item.at ?? item.colIdx;
+    if (at < 0 || !emptyActive.has(item.colIdx)) continue;
     const choice = emptyChoices[item.colIdx];
-    const result = fillEmpty(rows, item.colIdx, choice.selected, choice, skip);
+    const result = fillEmpty(rows, at, choice.selected, choice, skip);
     rows = result.rows;
     if (!result.count) continue;
     const manual = [...result.filled.keys()].filter(ri => choice.overrides[ri]).length;

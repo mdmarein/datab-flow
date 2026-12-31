@@ -16,6 +16,13 @@ function cloneCSV(csv) {
   };
 }
 
+// Dos columnas con el mismo nombre confunden a los pasos: la repetida se numera
+function uniqueName(name, taken) {
+  let candidate = name;
+  for (let n = 2; taken.includes(candidate); n++) candidate = `${name}_${n}`;
+  return candidate;
+}
+
 // ── 1. Split por caracter ────────────────────────────────────
 
 /**
@@ -44,7 +51,10 @@ export function splitColumn(csv, colIdx, delimiter) {
   const origHeader = csv.headers[colIdx] || `Col ${colIdx + 1}`;
   const newHeaders = [...csv.headers];
   // Insertar nuevos headers después de la columna original
-  const insertedHeaders = Array.from({ length: newColCount }, (_, i) => `${origHeader}_${i + 2}`);
+  const insertedHeaders = [];
+  for (let i = 0; i < newColCount; i++) {
+    insertedHeaders.push(uniqueName(`${origHeader}_${i + 2}`, [...csv.headers, ...insertedHeaders]));
+  }
   newHeaders.splice(colIdx + 1, 0, ...insertedHeaders);
 
   const newRows = csv.rows.map(row => {
@@ -112,7 +122,8 @@ export function reorderColumns(csv, newOrder) {
 export function renameColumns(csv, renames) {
   const result = cloneCSV(csv);
   for (const [idx, name] of Object.entries(renames)) {
-    result.headers[Number(idx)] = name;
+    const i = Number(idx);
+    result.headers[i] = uniqueName(name, result.headers.filter((_, j) => j !== i));
   }
   return result;
 }
@@ -144,8 +155,7 @@ function _applyFormat(val, type, pattern) {
   if (type === 'currency') {
     const numPat = pattern.startsWith('$') ? pattern.slice(1) : pattern;
     const clean  = String(val).trim().replace(/^\$\s*/, '');
-    const parsed = parseFloat(clean.replace(/\./g, '').replace(',', '.'));
-    if (isNaN(parsed)) return val;
+    if (_parseNumber(clean) === null) return val;
     return '$' + _formatNumber(clean, numPat);
   }
   return val;
@@ -158,14 +168,12 @@ function _formatNumber(val, pattern) {
   const isPercent    = pattern.endsWith('%');
   const pat          = isPercent ? pattern.slice(0, -1) : pattern;
 
-  // Parsear valor en convención argentina: quitar puntos de miles, coma → punto decimal
-  const clean = String(val).trim().replace(/\./g, '').replace(',', '.');
-  const n = parseFloat(clean);
-  if (isNaN(n)) return val;
+  const n = _parseNumber(val);
+  if (n === null) return val;
 
   // Patrón de cero inicial: solo dígitos cero (ej. "00" → mínimo 2 dígitos con padding)
   if (/^0+$/.test(pat)) {
-    return Math.trunc(Math.abs(n)).toString().padStart(pat.length, '0');
+    return (n < 0 ? '-' : '') + Math.trunc(Math.abs(n)).toString().padStart(pat.length, '0');
   }
 
   const hasThousands = pat.includes('.');
@@ -181,6 +189,15 @@ function _formatNumber(val, pattern) {
     ? `${intFormatted},${decPart}`
     : intFormatted;
   return isPercent ? result + '%' : result;
+}
+
+// Número completo o nada. "1.234" son miles (formato argentino); "1234.56" es un decimal
+function _parseNumber(val) {
+  const s = String(val).trim().replace(/\s*%$/, '');
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) return Number(s.replace(/\./g, '').replace(',', '.'));
+  if (/^-?\d+(,\d+)?$/.test(s)) return Number(s.replace(',', '.'));
+  if (/^-?\d+\.\d+$/.test(s)) return Number(s);
+  return null;
 }
 
 export function formatSample(val, type, pattern) {
@@ -199,33 +216,16 @@ function _formatDate(val, pattern) {
     .replace('dd',   String(d.day).padStart(2, '0'));
 }
 
+// dd/mm/aaaa, dd/mm/aa o aaaa-mm-dd (con hora opcional) y que la fecha exista
 function _parseDate(str) {
-  // Formatos comunes: dd/mm/yyyy, yyyy-mm-dd, dd-mm-yyyy, mm/dd/yyyy
-  const patterns = [
-    /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/,  // dd/mm/yyyy o mm/dd/yyyy
-    /^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/,  // yyyy-mm-dd
-    /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2})$/,  // dd/mm/yy
-  ];
-  for (const p of patterns) {
-    const m = str.match(p);
-    if (m) {
-      const [, a, b, c] = m;
-      if (c.length === 4) {
-        // Asumir dd/mm/yyyy
-        return { day: parseInt(a), month: parseInt(b), year: parseInt(c) };
-      }
-      if (a.length === 4) {
-        // yyyy-mm-dd
-        return { day: parseInt(c), month: parseInt(b), year: parseInt(a) };
-      }
-      // dd/mm/yy
-      const year = parseInt(c) + (parseInt(c) < 50 ? 2000 : 1900);
-      return { day: parseInt(a), month: parseInt(b), year };
-    }
-  }
-  const d = new Date(str);
-  if (!isNaN(d)) return { day: d.getDate(), month: d.getMonth() + 1, year: d.getFullYear() };
-  return null;
+  let day, month, year, m;
+  if ((m = str.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})([T ].*)?$/))) [year, month, day] = [m[1], m[2], m[3]].map(Number);
+  else if ((m = str.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}|\d{2})$/))) {
+    [day, month, year] = [m[1], m[2], m[3]].map(Number);
+    if (m[3].length === 2) year += year < 50 ? 2000 : 1900;
+  } else return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? { day, month, year } : null;
 }
 
 // ── 6. Quitar espacios y delimitadores ───────────────────────
@@ -463,7 +463,7 @@ export function replaceValue(val, pairs) {
  */
 export function addColumn(csv, name) {
   return {
-    headers: [name, ...csv.headers],
+    headers: [uniqueName(name, csv.headers), ...csv.headers],
     rows: csv.rows.map(r => ['', ...r]),
     sep: csv.sep,
   };
@@ -478,7 +478,8 @@ export function mergePreview(csv, idxs, sep, skipEmpty, n = 6) {
 }
 
 export function mergeColumns(csv, idxs, sep, skipEmpty, deleteSources = false, customHeader = null) {
-  const mergedHeader = customHeader || idxs.map(i => csv.headers[i]).join('+');
+  const kept = deleteSources ? csv.headers.filter((_, i) => !idxs.includes(i)) : csv.headers;
+  const mergedHeader = uniqueName(customHeader || idxs.map(i => csv.headers[i]).join('+'), kept);
   const rows = csv.rows.map(row => {
     const parts = idxs.map(i => row[i] ?? '');
     const joined = skipEmpty ? parts.filter(p => p !== '').join(sep) : parts.join(sep);
@@ -502,7 +503,7 @@ export function applyCellOps(csv, colIdx, ops) {
       case 'spaces':     result = applySpaces(result, colIdx, op.modes);   break;
       case 'remove_pos': result = applyRemoveByPos(result, colIdx, op.mode, op.opts); break;
       case 'case':       result = applyCase(result, colIdx, op.mode);       break;
-      case 'add_text':   result = applyAddText(result, colIdx, op.text, op.position, op.skipEmpty); break;
+      case 'add_text':   result = applyAddText(result, colIdx, op.text, op.position, op.skipEmpty, op.betweenN); break;
       case 'replace':    result = applyReplace(result, colIdx, op.pairs);   break;
       case 'format':     result = formatColumn(result, colIdx, op.ftype, op.pattern); break;
     }

@@ -3,6 +3,7 @@
  * DataB Flow · © 2026 mdmarein · GNU AGPLv3
  */
 
+import { remapColumnState } from '../modules/columns.js';
 import { getState, setState, subscribe } from '../modules/state.js';
 import { t } from '../modules/i18n.js';
 import { toast, esc, $ } from '../modules/utils.js';
@@ -163,6 +164,7 @@ export function openCsvEditor() {
   const modal = document.getElementById('csv-editor-modal');
   if (!modal) return;
   if (!csv) { toast(t('editor.no_csv')); return; }
+  _refCsv = csv;
   modal.classList.remove('hidden');
   _page       = 0;
   _pageSize   = 16;
@@ -1050,8 +1052,7 @@ function _wireSplit() {
     if (!delim || !csv) return;
     const { csv: newCsv, newColCount } = splitColumn(csv, colIdx, delim);
     if (newColCount === 0) return;
-    const origName   = csv.headers[colIdx] || `Col${colIdx + 1}`;
-    const addedNames = Array.from({ length: newColCount }, (_, i) => `${origName}_${i + 2}`);
+    const addedNames = newCsv.headers.slice(colIdx + 1, colIdx + 1 + newColCount);
     const { editorAddedCols, editorOpsCount, editorToolsUsed } = getState();
     _pushHistory();
     setState({ csv: newCsv, editorAddedCols: new Set([...editorAddedCols, ...addedNames]),
@@ -1142,39 +1143,17 @@ function _rerenderFieldSelect() {
   }
 }
 
-/**
- * Recomputa todos los índices de campo confirmados usando los nombres guardados.
- * Necesario después de cualquier op estructural del editor embebido (delete, add, reorder, etc.)
- * porque esas ops llaman _commitCsv pero NO pasan por _applyEditorOp (que tiene el recompute).
- */
+// Columnas según las que se calcularon los índices actuales del estado
+let _refCsv = null;
+let _summaryRefresh = null;
+export function setSummaryRefresh(cb) { _summaryRefresh = cb; }
+
+// Tras cada cambio del editor embebido, reubica lo que los pasos saben de cada columna
 function _recomputeFieldIndices(newCsv) {
-  const {
-    emailColName,
-    confirmedNombreColName, confirmedApellidoColName, confirmedEmpresaColName,
-    confirmedTelColName, confirmedPaisColName,
-    selectedColumnNames,
-  } = getState();
-
-  const _ri = name => (name != null ? newCsv.headers.indexOf(name) : null);
-
-  const upd = {
-    confirmedNombreIdx:   _ri(confirmedNombreColName),
-    confirmedApellidoIdx: _ri(confirmedApellidoColName),
-    confirmedEmpresaIdx:  _ri(confirmedEmpresaColName),
-    confirmedTelIdx:      _ri(confirmedTelColName),
-    confirmedPaisIdx:     _ri(confirmedPaisColName),
-  };
-  if (emailColName != null) {
-    const idx = newCsv.headers.indexOf(emailColName);
-    upd.colIdx = idx >= 0 ? idx : -1;
-  }
-  if (selectedColumnNames) {
-    const newSel = selectedColumnNames.map(n => newCsv.headers.indexOf(n)).filter(i => i >= 0);
-    const newCols = newSel.length === newCsv.headers.length ? null : newSel;
-    upd.selectedColumns     = newCols;
-    upd.selectedColumnNames = newCols ? newCols.map(i => newCsv.headers[i]) : null;
-  }
-  setState(upd);
+  if (!_refCsv || _refCsv === newCsv) return;
+  setState(remapColumnState(getState(), _refCsv, newCsv));
+  _refCsv = newCsv;
+  _summaryRefresh?.();
 }
 
 function _wireDelete() {
@@ -1216,7 +1195,7 @@ function _wireDelete() {
     _pendingDelete = new Set();
     _renderTable(); _renderPagination(); _renderSidebar();
     _rerenderFieldSelect();
-    toast(t('toast.editor_deleted', idxs.length));
+    toast(t('toast.editor_deleted', sortedIdxs.length));
   });
 }
 
@@ -1231,8 +1210,8 @@ function _wireAddCol() {
     _pushHistory();
     const newCsv = addColumn(csv, name);
     const newDeletedCols = new Set(editorDeletedCols);
-    newDeletedCols.delete(name);
-    setState({ csv: newCsv, editorAddedCols: new Set([...editorAddedCols, name]), editorDeletedCols: newDeletedCols,
+    newDeletedCols.delete(newCsv.headers[0]);
+    setState({ csv: newCsv, editorAddedCols: new Set([...editorAddedCols, newCsv.headers[0]]), editorDeletedCols: newDeletedCols,
       editorOpsCount: (editorOpsCount || 0) + 1, editorToolsUsed: new Set([...(editorToolsUsed || []), 'add_col']) });
     _commitCsv(newCsv);
     _selCols = new Set();

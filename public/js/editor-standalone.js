@@ -1048,8 +1048,7 @@ function _wSplit() {
     if (!delim) return;
     const { csv: newCsv, newColCount } = splitColumn(_csv, colIdx, delim);
     if (newColCount === 0) return;
-    const origName   = _csv.headers[colIdx] || `Col${colIdx + 1}`;
-    const addedNames = Array.from({ length: newColCount }, (_, i) => `${origName}_${i + 2}`);
+    const addedNames = newCsv.headers.slice(colIdx + 1, colIdx + 1 + newColCount);
     _pushHistory();
     _csv = newCsv;
     addedNames.forEach(n => _addedCols.add(n));
