@@ -15,3 +15,4 @@ data/flow-config.json
 data/field-homologated.json
 data/field-tags.json
 .claudemux-*
+server.log
