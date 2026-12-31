@@ -2346,11 +2346,11 @@ function _homoDeleteLib(libId) {
   const { fieldLibraries } = getState();
   const lib = (fieldLibraries || []).find(l => (l.id || l.name) === libId);
   if (!lib) return;
-  if (!confirm(`¿Eliminar la biblioteca "${lib.name}"?`)) return;
+  if (!confirm(t('homol.ui.confirm_del_lib', lib.name))) return;
   setState({ fieldLibraries: fieldLibraries.filter(l => (l.id || l.name) !== libId) });
   _saveFieldLibraries();
   _renderStep10Full();
-  toast(`Biblioteca "${lib.name}" eliminada`);
+  toast(t('homol.ui.lib_deleted', lib.name));
 }
 
 function _homoEditCanonical(idx, value) {
@@ -2422,17 +2422,17 @@ function _homoSetLibName(name) { setState({ homoLibName: name }); }
 function _homoSaveLib() {
   const { homoLibEntries, homoLibName, fieldLibraries } = getState();
   const name    = (homoLibName || '').trim();
-  if (!name) { toast('Ingresá un nombre para la biblioteca', 'warn'); return; }
+  if (!name) { toast(t('homol.ui.need_name'), 'warn'); return; }
   const entries = homoLibEntries.filter(e => e.canonical.trim());
-  if (!entries.length) { toast('Agregá al menos un canónico', 'warn'); return; }
+  if (!entries.length) { toast(t('homol.ui.need_canonical'), 'warn'); return; }
   const existing = (fieldLibraries || []).find(l => l.name.trim().toLowerCase() === name.toLowerCase());
   let updated;
   if (existing) {
     updated = fieldLibraries.map(l => l.id === existing.id ? { ...l, entries, updatedAt: new Date().toISOString() } : l);
-    toast(`Biblioteca "${name}" actualizada`);
+    toast(t('homol.ui.lib_updated', name));
   } else {
     updated = [...(fieldLibraries || []), { id: 'hlib_' + Date.now(), name, entries, createdAt: new Date().toISOString() }];
-    toast(`Biblioteca "${name}" guardada`);
+    toast(t('homol.ui.lib_saved', name));
   }
   setState({ fieldLibraries: updated, homoEditBackup: null });
   _saveFieldLibraries();
@@ -2482,8 +2482,8 @@ function _homoSetupResults() {
 
 function _homoApplyVariants() {
   const { homoSrcCols, homoLibEntries } = getState();
-  if (!homoSrcCols.length) { toast('Seleccioná al menos un campo fuente', 'warn'); return; }
-  if (!homoLibEntries.length) { toast('Seleccioná o creá una biblioteca', 'warn'); return; }
+  if (!homoSrcCols.length) { toast(t('homol.ui.need_source'), 'warn'); return; }
+  if (!homoLibEntries.length) { toast(t('homol.ui.need_lib'), 'warn'); return; }
   _homoSetupResults();
   _renderStep10Full();
 }
@@ -2503,7 +2503,7 @@ async function _homoSavePromptGen(value) {
       body: JSON.stringify({ homoPromptGen: value }),
     });
     toast(value !== null ? 'Prompt de librería guardado' : 'Prompt de librería restaurado');
-  } catch { toast('Error al guardar el prompt', 'error'); }
+  } catch { toast(t('homol.ui.prompt_error'), 'error'); }
   _renderStep10Full();
 }
 
@@ -2515,14 +2515,14 @@ async function _homoSavePromptMatch(value) {
       body: JSON.stringify({ homoPromptMatch: value }),
     });
     toast(value !== null ? 'Prompt de homologación guardado' : 'Prompt de homologación restaurado');
-  } catch { toast('Error al guardar el prompt', 'error'); }
+  } catch { toast(t('homol.ui.prompt_error'), 'error'); }
   _renderStep10Full();
 }
 
 async function _homoGenLibWithAI() {
   const { csv, homoSrcCols, aiProviders, selectedProviderId, aiStatus10,
           dupExcluded, testExcluded, _homoPrompts } = getState();
-  if (aiStatus10 !== 'ok' && aiStatus10 !== 'cold') { toast('IA no disponible', 'warn'); return; }
+  if (aiStatus10 !== 'ok' && aiStatus10 !== 'cold') { toast(t('homol.ui.ai_unavailable'), 'warn'); return; }
 
   const fieldData   = _buildUniqueValuesPerField(csv, homoSrcCols, dupExcluded, testExcluded);
   const totalUnique = fieldData.reduce((a, f) => a + f.values.length, 0);
@@ -2539,7 +2539,7 @@ async function _homoGenLibWithAI() {
   renderStep9Progress(0, 0);
 
   if (!entries) {
-    toast('La IA no pudo generar la biblioteca', 'error');
+    toast(t('homol.ui.lib_gen_failed'), 'error');
     _renderStep10Full();
     return;
   }
@@ -2610,7 +2610,7 @@ async function _homoGenLibChunked(fieldData, providerId, promptData) {
 async function _homoRunHomolog() {
   const { homoResults, homoLibEntries, homoSrcCols, csv, selectedProviderId,
           aiStatus10, _homoPrompts } = getState();
-  if (aiStatus10 !== 'ok' && aiStatus10 !== 'cold') { toast('IA no disponible', 'warn'); return; }
+  if (aiStatus10 !== 'ok' && aiStatus10 !== 'cold') { toast(t('homol.ui.ai_unavailable'), 'warn'); return; }
 
   _homoAbortCtrl = new AbortController();
   const { signal } = _homoAbortCtrl;
@@ -2710,7 +2710,7 @@ function _homoApply() {
       for (const ri of r.rowIdxs) rowToCanonical.set(ri, r.canonical || '');
     }
     if (homoTargetMode === 'new') {
-      const name = (homoTargetName || 'Homologado').trim();
+      const name = (homoTargetName || t('homol.ui.default_field')).trim();
       csv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToCanonical.get(ri) || '']) };
     _includeColumn(csv.headers.length - 1, name);
     } else {
@@ -2721,7 +2721,7 @@ function _homoApply() {
     broadcastCsvUpdate(csv);
   }
 
-  toast('Homologación aplicada');
+  toast(t('homol.ui.applied'));
   _enableStep('fieldhomol');
   _goNextEnabled('fieldhomol');
 }
@@ -2751,7 +2751,7 @@ function _homoApplyAndRepeat() {
     for (const ri of r.rowIdxs) rowToCanonical.set(ri, r.canonical || '');
   }
   if (homoTargetMode === 'new') {
-    const name = (homoTargetName || 'Homologado').trim();
+    const name = (homoTargetName || t('homol.ui.default_field')).trim();
     csv = { ...csv, headers: [...csv.headers, name], rows: csv.rows.map((row, ri) => [...row, rowToCanonical.get(ri) || '']) };
     _includeColumn(csv.headers.length - 1, name);
   } else {
@@ -2761,7 +2761,7 @@ function _homoApplyAndRepeat() {
 
   // Calcular stats de la sesión para la tarjeta frozen y el resumen
   const fieldNames  = (homoSrcCols || []).map(fi => prevHeaders[fi] || `Col ${fi+1}`).join(', ');
-  const destName    = homoTargetMode === 'new' ? (homoTargetName || 'Homologado').trim() : (prevHeaders[homoTargetColIdx] || '');
+  const destName    = homoTargetMode === 'new' ? (homoTargetName || t('homol.ui.default_field')).trim() : (prevHeaders[homoTargetColIdx] || '');
   const completados = (homoResults || []).filter(r => r.canonical).reduce((a, r) => a + r.rowIdxs.length, 0);
   const total       = (homoResults || []).reduce((a, r) => a + r.rowIdxs.length, 0);
   const sessionNum  = homoSessionCount + 1; // 1-based para la primera sesión
@@ -2807,22 +2807,22 @@ function _homoApplyAndRepeat() {
     frozenCard.innerHTML = `
       <div class="card-title">
         <span class="card-num">${label}</span> — <span>${t('homol.title') || 'Homologación de campos'}</span>
-        <span class="card-done-badge">✓ Aplicada</span>
+        <span class="card-done-badge">${t('homol.ui.applied_badge')}</span>
         <span class="card-done-summary">${esc(fieldNames)} → <span style="color:var(--accent)">${esc(destName)}</span> · ${completados} / ${total}</span>
-        <button id="btn-ver-${resultsId}" class="btn btn-g btn-xs" style="margin-left:auto;font-size:11px">▶ Ver</button>
+        <button id="btn-ver-${resultsId}" class="btn btn-g btn-xs" style="margin-left:auto;font-size:11px">${t('homol.ui.view')}</button>
       </div>
       <div id="${resultsId}" style="display:none;margin-top:8px">
         <div class="twrap" style="max-height:240px;overflow-y:auto">
           <table style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px">
             <thead style="position:sticky;top:0;z-index:10;isolation:isolate">
               <tr>
-                <th style="min-width:54px;font-size:10px">Fila(s)</th>
+                <th style="min-width:54px;font-size:10px">${t('homol.ui.rows')}</th>
                 ${srcHdrs}
-                <th>→ Canónico</th>
-                <th style="width:44px">Est.</th>
+                <th>${t('homol.ui.canonical')}</th>
+                <th style="width:44px">${t('homol.ui.status')}</th>
               </tr>
             </thead>
-            <tbody>${resultRows || `<tr><td colspan="99" style="padding:10px;text-align:center;color:var(--t3)">Sin resultados</td></tr>`}</tbody>
+            <tbody>${resultRows || `<tr><td colspan="99" style="padding:10px;text-align:center;color:var(--t3)">${t('homol.ui.no_results')}</td></tr>`}</tbody>
           </table>
         </div>
       </div>`;
@@ -2833,7 +2833,7 @@ function _homoApplyAndRepeat() {
       const panel = frozenCard.querySelector(`#${resultsId}`);
       const open  = panel.style.display === 'none';
       panel.style.display = open ? '' : 'none';
-      this.textContent   = open ? '▾ Ocultar' : '▶ Ver';
+      this.textContent   = open ? t('homol.ui.hide_small') : t('homol.ui.view');
     });
   }
 

@@ -2122,12 +2122,12 @@ function _updateSB10Homo(homoResults, { homoSrcCols = [], csv, homoLibraries = [
     const vaciosRows  = homoResults.filter(r => !r.canonical).reduce((a, r) => a + r.rowIdxs.length, 0);
     const completados = variantRows + iaRows + manualRows;
     statsHtml = `
-      <div class="sum-item"><div class="sum-n dim">${totalAll}</div><div class="sum-l">Total</div></div>
+      <div class="sum-item"><div class="sum-n dim">${totalAll}</div><div class="sum-l">${t('homol.ui.total')}</div></div>
       ${variantRows ? `<div class="sum-item"><div class="sum-n" style="color:var(--accent)">${variantRows}</div><div class="sum-l">${t('homol.lbl_variante') || 'Variante'}</div></div>` : ''}
       <div class="sum-item"><div class="sum-n" style="color:var(--ai)">${iaRows}</div><div class="sum-l">IA</div></div>
       <div class="sum-item"><div class="sum-n" style="color:var(--warn)">${manualRows}</div><div class="sum-l">${t('stat.manual') || 'Manual'}</div></div>
-      ${vaciosRows  ? `<div class="sum-item"><div class="sum-n" style="color:var(--t2)">${vaciosRows}</div><div class="sum-l">Vacíos</div></div>` : ''}
-      <div class="sum-item"><div class="sum-n dim">${completados}</div><div class="sum-l">Completados</div></div>`;
+      ${vaciosRows  ? `<div class="sum-item"><div class="sum-n" style="color:var(--t2)">${vaciosRows}</div><div class="sum-l">${t('homol.ui.empties')}</div></div>` : ''}
+      <div class="sum-item"><div class="sum-n dim">${completados}</div><div class="sum-l">${t('homol.ui.completed')}</div></div>`;
   }
 
   sb.innerHTML = statsHtml;
@@ -2189,7 +2189,7 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
       <td style="padding:5px 8px">
         <div style="display:flex;flex-wrap:wrap;gap:3px;align-items:center">
           ${varChips}
-          <input class="homo-add-var-inp ei" data-idx="${idx}" placeholder="+ variante" style="min-width:70px;font-size:11px;padding:2px 5px">
+          <input class="homo-add-var-inp ei" data-idx="${idx}" placeholder="${t('homol.ui.add_variant')}" style="min-width:70px;font-size:11px;padding:2px 5px">
           <button class="homo-add-var-btn btn btn-g btn-xs" data-idx="${idx}" style="padding:2px 6px">+</button>
         </div>
       </td>
@@ -2225,7 +2225,7 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;white-space:nowrap">
             <input type="radio" name="homo-target-mode" value="new" ${homoTargetMode === 'new' ? 'checked' : ''} style="accent-color:var(--accent)">
             ${t('homol.target_new') || 'Nuevo campo'}
-            <input type="text" id="homo-target-name" placeholder="Nombre…" value="${esc(homoTargetName)}"
+            <input type="text" id="homo-target-name" placeholder="${t('homol.ui.name_ph')}" value="${esc(homoTargetName)}"
               style="display:${homoTargetMode === 'new' ? 'inline-block' : 'none'};margin-left:6px;width:180px;font-size:12px;background:transparent;color:var(--accent);border:1px solid var(--border);border-radius:var(--rs);padding:3px 8px;outline:none">
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;white-space:nowrap">
@@ -2264,8 +2264,8 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
           <span style="flex:1"></span>
           <span style="font-size:12px;color:var(--t2)">${t('homol.btn_select') || 'Seleccionar:'}</span>
           <select id="homo-lib-sel" style="min-width:200px">
-            <option value="">Librería para homologar campos</option>
-            ${homoLibs.map(l => `<option value="${esc(l.id || l.name)}"${(l.id || l.name) === homoSelectedLibId ? ' selected' : ''}>${esc(l.name)} (${(l.entries || []).length} canónicos)</option>`).join('')}
+            <option value="">${t('homol.ui.pick_lib')}</option>
+            ${homoLibs.map(l => `<option value="${esc(l.id || l.name)}"${(l.id || l.name) === homoSelectedLibId ? ' selected' : ''}>${esc(l.name)} (${t('homol.ui.canon_count', (l.entries || []).length)})</option>`).join('')}
           </select>
           ${selLib ? `<button class="btn btn-g btn-xs homo-lib-edit" data-lid="${esc(selLib.id || selLib.name)}" style="font-size:11px">${t('homol.btn_edit') || 'Editar'}</button>` : ''}
         </div>
@@ -2345,7 +2345,8 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
               revisar:  homoResults.filter(r => r.status === 'review').length,
             };
             return ['todas','vacios','completo','variante','ia','manual','revisar'].map(f => {
-              const lbl = f === 'todas' ? 'Todas' : f === 'vacios' ? 'Vacíos' : f === 'completo' ? 'Completo' : f === 'variante' ? 'Variante' : f === 'ia' ? 'IA' : f === 'revisar' ? t('homol.review') : 'Manual';
+              const lbl = f === 'ia' ? 'IA' : f === 'revisar' ? t('homol.review')
+                : t(`homol.ui.${{ todas: 'all', vacios: 'empties', completo: 'complete', variante: 'variant', manual: 'manual' }[f]}`);
               return `<button class="fb${_homoFilter === f ? ' on' : ''}" data-hf="${f}" style="font-size:10px;padding:2px 8px">${lbl}<span class="fb-cnt">${homoFilterCounts[f] ?? 0}</span></button>`;
             }).join('');
           })()}
@@ -2389,7 +2390,7 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTa
     if (list) list.style.display = _homoLibsListOpen ? '' : 'none';
     if (btn) {
       const count = btn.dataset.count || '';
-      btn.innerHTML = _homoLibsListOpen ? '▲ Ocultar' : `▶ Ver todas (${count})`;
+      btn.innerHTML = _homoLibsListOpen ? t('homol.ui.hide') : t('homol.ui.view_all', count);
     }
   });
 
@@ -2534,7 +2535,7 @@ function _renderC10Results({ homoResults, homoSrcCols, csv }) {
       <div class="twrap" style="max-height:420px;overflow-y:auto">
         <table style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px">
           <thead style="position:sticky;top:0;z-index:10;isolation:isolate">
-            <tr><th style="min-width:54px;font-size:10px">Fila(s)</th>${colHdrs}<th>→ Canónico</th><th style="width:44px">Est.</th></tr>
+            <tr><th style="min-width:54px;font-size:10px">${t('homol.ui.rows')}</th>${colHdrs}<th>${t('homol.ui.canonical')}</th><th style="width:44px">${t('homol.ui.status')}</th></tr>
           </thead>
           <tbody>${resultRows}</tbody>
         </table>
@@ -2649,8 +2650,8 @@ function _renderC9FilterBar(items) {
 
   const defs = [
     { id: 'all_rows',    label: t('filter.all') || 'Todos' },
-    { id: 'vacios',      label: 'Vacío' },
-    { id: 'completados', label: 'Completo' },
+    { id: 'vacios',      label: t('homol.ui.empty_one') },
+    { id: 'completados', label: t('homol.ui.complete') },
     { id: 'ia',          label: 'IA' },
     { id: 'manual',      label: t('stat.manual') || 'Manual' },
     { id: 'case',        label: 'Case' },
@@ -3348,7 +3349,7 @@ function _updateSB11(tagResults, { tagSrcCol = -1 } = {}) {
   const completados = matchRows + iaRows + manualRows;
 
   sb.innerHTML = `
-    <div class="sum-item"><div class="sum-n dim">${totalAll}</div><div class="sum-l">Total</div></div>
+    <div class="sum-item"><div class="sum-n dim">${totalAll}</div><div class="sum-l">${t('homol.ui.total')}</div></div>
     ${matchRows  ? `<div class="sum-item"><div class="sum-n" style="color:var(--accent)">${matchRows}</div><div class="sum-l">Match</div></div>` : ''}
     <div class="sum-item"><div class="sum-n" style="color:var(--ai)">${iaRows}</div><div class="sum-l">IA</div></div>
     <div class="sum-item"><div class="sum-n" style="color:var(--warn)">${manualRows}</div><div class="sum-l">${t('stat.manual') || 'Manual'}</div></div>

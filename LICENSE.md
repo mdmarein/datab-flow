@@ -1,7 +1,3 @@
-DataB Flow · Cleaning | Transformation | Governance
-Copyright (C) 2026 mdmarein
-https://github.com/mdmarein/datab-flow
-
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
 
