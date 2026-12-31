@@ -8,6 +8,7 @@
     "fr", "it", "jp", "au", "ru", "cn"
   ],
   "rules": [
+    { "from": "comar", "to": "com.ar" },
     { "from": "bom",  "to": "com" },
     { "from": "cm",  "to": "com" },
     { "from": "cmo",  "to": "com" },

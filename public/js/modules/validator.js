@@ -46,6 +46,15 @@ export function autoFixEmail(raw, opts = {}) {
   let email   = raw.trim().normalize('NFC');
   let changed = false;
 
+  // 0. Envoltorios que traen los copiados: "mailto:x" y "Nombre <x>"
+  const unwrapped = (email.match(/<\s*([^<>\s]+@[^<>\s]+?)\s*>/)?.[1] ?? email).replace(/^mailto:\s*/i, '');
+  if (unwrapped !== email) {
+    email   = unwrapped;
+    changed = true;
+    push('warn', 'Se extrajo la dirección', FIX_TYPES.INVALID_CHAR, true);
+  }
+  let review = false; // cambia a qué casilla llega: se propone sin tildar
+
   // 1. Múltiples @ — no auto-corregible
   const atCount = (email.match(/@/g) || []).length;
   if (atCount === 0) { push('error', 'Sin signo @', FIX_TYPES.NO_AT);    return { fixed: email, issues, changed }; }
@@ -68,6 +77,15 @@ export function autoFixEmail(raw, opts = {}) {
     domain = domain.replace(/\s/g, '');
     changed = true;
     push('warn', 'Espacios eliminados', FIX_TYPES.SPACES, true);
+  }
+
+  // 3b. Coma por punto y el punto que falta en los proveedores conocidos
+  const dotted = domain.replace(/,/g, '.')
+    .replace(/^(gmail|hotmail|outlook|yahoo|live)(com)(?=$|\.[a-z]{2}$)/i, '$1.$2');
+  if (dotted !== domain) {
+    domain  = dotted;
+    changed = true;
+    push('warn', 'Dominio: punto corregido', FIX_TYPES.DOMAIN_ISSUE, true);
   }
 
   // 4. Transliteración (solo si no está desactivada por el usuario)
@@ -120,6 +138,7 @@ export function autoFixEmail(raw, opts = {}) {
   const _badRe = /[",;:<>()\[\]\\!*#$%^&=/?]/g;
   const badU   = [...new Set((user.match(_badRe) || []))];
   if (badU.length) {
+    review  = badU.some(c => c === '&' || c === '=');
     user    = user.replace(_badRe, '');
     changed = true;
     push('error', `Chars inválidos eliminados: ${badU.join(' ')}`, FIX_TYPES.INVALID_CHAR, true);
@@ -149,5 +168,5 @@ export function autoFixEmail(raw, opts = {}) {
   }
 
   const fixed = `${user}@${domain}`;
-  return { fixed, issues, changed: changed || fixed !== email };
+  return { fixed, issues, changed: changed || fixed !== email, review };
 }

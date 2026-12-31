@@ -6,7 +6,7 @@
 import { getState, setState, resetSession, rebuildWhitelist, subscribe } from './modules/state.js';
 import { parseCSV, toCSV, schemaHash, detectIdColumns, tableFromGrid } from './modules/parser.js';
 import { autoFixEmail } from './modules/validator.js';
-import { correctDomain, correctSuffix } from './modules/domains.js';
+import { correctDomain, correctSuffix, needsDomainFix } from './modules/domains.js';
 import { findDuplicates, buildExcluded } from './modules/duplicates.js';
 import {
   recordSession, recordColumnPreference,
@@ -717,7 +717,7 @@ function runCsvAnalysis() {
     // Email: formato + dominio
     if (val) {
       if (autoFixEmail(val, {}).issues.length) { emailFormat++; affectedRows.add(ri); }
-      if (correctDomain(val, whitelist, customRules, learnedPatterns, whitelistPatterns, excludedDefaults, defaultDomainRules)) { emailDomain++; affectedRows.add(ri); }
+      if (needsDomainFix(val, getState().suffixRules, whitelist, customRules, learnedPatterns, whitelistPatterns, excludedDefaults, defaultDomainRules)) { emailDomain++; affectedRows.add(ri); }
     }
 
     // Palabras clave (mismo criterio que el paso real: email + nombre/apellido/empresa)
@@ -851,6 +851,7 @@ async function goAnalysis() {
       whitelistPatternSrc: _serializePatterns(whitelistPatterns),
       customRules,
       defaultRules:       defaultDomainRules,
+      suffixRules:        getState().suffixRules,
       learnedPatterns:    learning?.learnedPatterns || [],
       defaultRuleExclusions,
       testPatterns,
@@ -1385,8 +1386,8 @@ async function goStep3() {
     for (let rowIdx = 0; rowIdx < csv.rows.length; rowIdx++) {
       const val = (csv.rows[rowIdx][colIdx] || '').trim();
       if (!val) continue;
-      const { fixed, issues, changed } = autoFixEmail(val, { skipTranslit });
-      if (issues.length) valItems.push({ rowIdx, original: val, autoFixed: fixed, manualValue: null, issues, checked: true, changed });
+      const { fixed, issues, changed, review } = autoFixEmail(val, { skipTranslit });
+      if (issues.length) valItems.push({ rowIdx, original: val, autoFixed: fixed, manualValue: null, issues, checked: !review, changed });
     }
   }
   _hideWorkerProgress();

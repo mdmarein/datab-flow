@@ -3,6 +3,18 @@
   "rules": [
     {
       "type": "label",
+      "from": "gnail",
+      "to": "gmail.com",
+      "provider": "gmail"
+    },
+    {
+      "type": "full",
+      "from": "gmail.om",
+      "to": "gmail.com",
+      "provider": "gmail"
+    },
+    {
+      "type": "label",
       "from": "amail",
       "to": "gmail.com",
       "provider": "gmail"
@@ -112,12 +124,6 @@
     {
       "type": "label",
       "from": "imail",
-      "to": "gmail.com",
-      "provider": "gmail"
-    },
-    {
-      "type": "label",
-      "from": "mai",
       "to": "gmail.com",
       "provider": "gmail"
     },

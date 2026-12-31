@@ -4,6 +4,22 @@
  * DataB Flow · Cleaning | Transformation | Governance · © 2026 mdmarein · GNU AGPLv3
  */
 
+// Estos proveedores tienen casillas distintas por país; Gmail no
+const REGIONAL = /^(hotmail|outlook|yahoo|live)\.com$/;
+const COUNTRY_SUFFIX = /^(com?\.)?(ar|br|mx|cl|pe|uy|py|bo|ve|ec|es|uk|de|fr|it)$|^com\.co$/;
+
+// "hotmial.com.ar" se corrige a "hotmail.com.ar", no a "hotmail.com"
+function keepCountry(target, domain) {
+  const rest = domain.slice(domain.indexOf('.') + 1);
+  return REGIONAL.test(target) && COUNTRY_SUFFIX.test(rest) ? `${target.split('.')[0]}.${rest}` : target;
+}
+
+/** ¿El paso Dominios cambiaría este email? Terminación primero y después dominio, igual que el paso. */
+export function needsDomainFix(email, suffix, ...domainArgs) {
+  const fixed = correctSuffix(email, suffix?.rules || [], new Set(suffix?.validTlds || []));
+  return !!fixed || !!correctDomain(email, ...domainArgs);
+}
+
 /**
  * Intentar corregir el dominio de un email.
  * Retorna null si el email ya es correcto, o un objeto de corrección.
@@ -48,7 +64,7 @@ export function correctDomain(raw, whitelist, customRules = [], learnedPatterns 
   // PASO 2b — Patrones aprendidos del usuario
   for (const p of learnedPatterns) {
     if (p.type === 'full'  && domain === p.from)              return mk(p.to, p.to.split('.')[0], 'learned');
-    if (p.type === 'label' && domain.split('.')[0] === p.from) return mk(p.to, p.to.split('.')[0], 'learned');
+    if (p.type === 'label' && domain.split('.')[0] === p.from) return mk(keepCountry(p.to, domain), p.to.split('.')[0], 'learned');
   }
 
   // PASO 2c — Dominio completo en diccionario base
@@ -59,7 +75,7 @@ export function correctDomain(raw, whitelist, customRules = [], learnedPatterns 
   // PASO 3 — Label (primera parte antes del primer punto)
   const label = domain.split('.')[0];
   for (const rule of defaultRules) {
-    if (rule.type === 'label' && label === rule.from && !excludedDefaults.has(`label:${label}`)) return mk(rule.to, rule.provider, 'base');
+    if (rule.type === 'label' && label === rule.from && !excludedDefaults.has(`label:${label}`)) return mk(keepCountry(rule.to, domain), rule.provider, 'base');
   }
 
   return null;

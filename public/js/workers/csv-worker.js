@@ -5,7 +5,7 @@
  */
 
 import { autoFixEmail } from '../modules/validator.js';
-import { correctDomain } from '../modules/domains.js';
+import { correctDomain, needsDomainFix } from '../modules/domains.js';
 import { findDuplicates } from '../modules/duplicates.js';
 import { buildJunkSet, isCompanyJunk } from '../modules/state.js';
 import { kwMatchEmail, kwMatchField } from '../modules/keywords.js';
@@ -33,9 +33,9 @@ function handleValidate({ emailCol, skipTranslit }) {
   for (let ri = 0; ri < n; ri++) {
     const val = emailCol[ri];
     if (val) {
-      const { fixed, issues, changed } = autoFixEmail(val, { skipTranslit });
+      const { fixed, issues, changed, review } = autoFixEmail(val, { skipTranslit });
       if (issues.length) {
-        valItems.push({ rowIdx: ri, original: val, autoFixed: fixed, manualValue: null, issues, checked: true, changed });
+        valItems.push({ rowIdx: ri, original: val, autoFixed: fixed, manualValue: null, issues, checked: !review, changed });
       }
     }
     if (ri % CHUNK === 0) prog('validate', Math.round(ri / n * 100));
@@ -137,7 +137,7 @@ function handleAnalyze(p) {
 
     if (val) {
       if (autoFixEmail(val, {}).issues.length) { emailFormat++; affectedRows.add(ri); }
-      if (correctDomain(val, whitelist, customRules, learnedPatterns, whitelistPatterns, excludedDefaults, defaultRules)) { emailDomain++; affectedRows.add(ri); }
+      if (needsDomainFix(val, p.suffixRules, whitelist, customRules, learnedPatterns, whitelistPatterns, excludedDefaults, defaultRules)) { emailDomain++; affectedRows.add(ri); }
     }
 
     // Keywords (mismo criterio que el paso real: email + nombre/apellido/empresa)
