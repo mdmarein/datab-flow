@@ -710,7 +710,8 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`  Servidor: ${addr}`);
   console.log(`  Datos:    ${DATA_DIR}`);
   console.log(`\n  Abrí ${addr} en Chrome\n`);
-  // Intentar abrir el browser automáticamente
+  // Intentar abrir el browser automáticamente (el .app de macOS lo maneja por su cuenta)
+  if (process.env.NO_OPEN) return;
   const { exec } = require('child_process');
   const cmd = process.platform === 'darwin' ? `open ${addr}`
             : process.platform === 'win32'  ? `start ${addr}`
