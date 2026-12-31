@@ -21,6 +21,7 @@ import {
 } from './modules/utils.js';
 import { BASE_JUNK_COMPANIES, BASE_WHITELIST, FIX_TYPES, FLOW_STEPS, DEFAULT_ENABLED_STEPS } from './modules/config.js';
 import { buildJunkSet, isCompanyJunk, applyHomologateRules } from './modules/state.js';
+import { detectHomologColumns } from './modules/homol-detect.js';
 import { buildCountryMaps, detectCountryFromEmail, detectCountryFromPhone, resolveFromColumn, formatPhone } from './modules/country.js';
 import { renderStep3, renderStep4, renderStep5, renderStep6, renderStep7, renderStep7NoEmpresa, renderStep8, renderStep8ColSelector, renderStep9, renderStep9Progress, renderStep9ProgressThinking, renderStep10, renderStep10OllamaStatus, renderStep10Progress, renderStep11, renderStep11Progress, renderSummary, renderTestPatternPanel, resetStep8Filter, renderFieldSelect, renderFlowSelect, renderAnalysis, setHomoLibEditorOpen, setTagLibEditorOpen, renderC10ResultsOnly, updateC10ResultRow } from './ui/steps.js';
 import { groupTagResults, buildTagValue } from './modules/tags.js';
@@ -762,34 +763,6 @@ function runCsvAnalysis() {
     for (let i = 1; i < g.rows.length; i++) affectedRows.add(g.rows[i].rowIdx);
   }
 
-  // Homologación — F1.3: sampling si hay más de 5000 filas
-  const _excludeIdxs = new Set([colIdx, empresaIdx, paisIdx, telIdx, nombreIdx, apellidoIdx].filter(i => i >= 0));
-  let homolCols = 0, homolUniqueTotal = 0;
-  const HOMOL_SAMPLE = 5000;
-  const sampleRows = csv.rows.length > HOMOL_SAMPLE
-    ? (() => {
-        const step = Math.ceil(csv.rows.length / HOMOL_SAMPLE);
-        const out = [];
-        for (let i = 0; i < csv.rows.length; i += step) out.push(csv.rows[i]);
-        return out;
-      })()
-    : csv.rows;
-
-  csv.headers.forEach((_, hi) => {
-    if (_excludeIdxs.has(hi)) return;
-    const vals = [...new Set(
-      sampleRows.map(r => (r[hi] || '').trim()).filter(v => v && !/^\d+([.,]\d+)?$/.test(v))
-    )];
-    if (vals.length < 3) return;
-    const wordFreq = {};
-    vals.forEach(v => {
-      new Set(v.toLowerCase().normalize('NFC').split(/[\s\-_,/]+/).filter(w => w.length > 2)).forEach(w => {
-        wordFreq[w] = (wordFreq[w] || 0) + 1;
-      });
-    });
-    if (Object.values(wordFreq).some(c => c >= 2)) { homolCols++; homolUniqueTotal += vals.length; }
-  });
-
   const tagColName = tagColIdx >= 0 ? csv.headers[tagColIdx] : null;
   const stats = {
     total, emailFormat, emailDomain, duplicates, keywords,
@@ -798,7 +771,6 @@ function runCsvAnalysis() {
     phone:    { hasCol: telIdx      >= 0, totalTel  },
     nombre:   { hasCol: nombreIdx   >= 0, empty: nombreEmpty   },
     apellido: { hasCol: apellidoIdx >= 0, empty: apellidoEmpty },
-    homolog:  { cols: homolCols, uniqueTotal: homolUniqueTotal },
     tagCol:   { hasCol: tagColIdx   >= 0, colName: tagColName },
   };
   stats.fixTotal    = affectedRows.size;
@@ -814,12 +786,21 @@ function runCsvAnalysis() {
     keywords:   keywords    > 0,
     company:    stats.company.hasCol && stats.company.total > 0,
     country:    (stats.country.hasCol || stats.phone.hasCol) && (emptyPais > 0 || totalTel > 0),
-    fieldhomol: homolCols > 0,
     nameai:     (stats.nombre.hasCol || stats.apellido.hasCol) && (nombreEmpty + apellidoEmpty > 0),
     fieldtags:  tagColIdx >= 0,
   };
 
   return { stats, suggested };
+}
+
+// Columnas a homologar; lo usan el análisis y el paso de homologación
+function _detectHomolog() {
+  const { csv, colIdx, confirmedEmpresaIdx, confirmedPaisIdx, confirmedTelIdx, confirmedNombreIdx, confirmedApellidoIdx } = getState();
+  const exclude = new Set([colIdx, confirmedEmpresaIdx, confirmedPaisIdx, confirmedTelIdx, confirmedNombreIdx, confirmedApellidoIdx]);
+  csv.headers.forEach((h, i) => { if (/^(tags?|etiquetas?|nombres?|apellidos?)$/i.test((h || '').trim())) exclude.add(i); });
+  const step = Math.max(1, Math.ceil(csv.rows.length / 5000));
+  const sample = step > 1 ? csv.rows.filter((_, i) => i % step === 0) : csv.rows;
+  return detectHomologColumns(csv.headers, sample, exclude);
 }
 
 async function goAnalysis() {
@@ -876,6 +857,10 @@ async function goAnalysis() {
   // El worker no detecta la columna de etiquetas (operación liviana, se resuelve acá)
   stats.tagCol = { hasCol: tagColIdx >= 0, colName: tagColIdx >= 0 ? csv.headers[tagColIdx] : null };
   suggested.fieldtags = tagColIdx >= 0;
+
+  const homolItems = _detectHomolog();
+  stats.homolog = { cols: homolItems.length, items: homolItems };
+  suggested.fieldhomol = homolItems.length > 0;
 
   // Reglas sigue a Validación y Dominios; cada uno se activa según sus propios issues
   const enabledSteps = { ...suggested, rules: suggested.validation || suggested.domains };
@@ -2175,6 +2160,7 @@ async function goStep10() {
     homoSrcCols: [], homoTargetMode: 'new', homoTargetName: '',
     homoTargetColIdx: -1, homoSelectedLibId: '',
     homoLibEntries: [], homoLibName: '', homoResults: [], aiStatus10: 'checking',
+    homoRecommended: _detectHomolog().map(c => c.colIdx),
     homoSessions: [], homoSessionCount: 0, homoSessionSummaries: [],
   });
 
@@ -2213,7 +2199,7 @@ function _renderStep10Full() {
   const { csv, colIdx, homoSrcCols, homoTargetMode, homoTargetName,
           homoTargetColIdx, homoSelectedLibId, homoLibEntries,
           homoLibName, homoResults, homoSessions, homoSessionCount, aiProviders, selectedProviderId, aiStatus10,
-          fieldLibraries, _homoPrompts, homoPromptGenCustom, homoPromptMatchCustom } = getState();
+          fieldLibraries, _homoPrompts, homoPromptGenCustom, homoPromptMatchCustom, homoRecommended } = getState();
   const genKey   = LANG === 'en' ? 'homoLibGen_en' : 'homoLibGen';
   const matchKey = LANG === 'en' ? 'homoMatch_en'  : 'homoMatch';
   const homoPromptGen   = homoPromptGenCustom   || _homoPrompts?.[genKey]?.user   || '';
@@ -2221,6 +2207,7 @@ function _renderStep10Full() {
   renderStep9({
     csv, colIdx,
     homoSrcCols:        homoSrcCols        || [],
+    homoRecommended:    homoRecommended    || [],
     homoTargetMode:     homoTargetMode     || 'new',
     homoTargetName:     homoTargetName     || '',
     homoTargetColIdx:   homoTargetColIdx   ?? -1,

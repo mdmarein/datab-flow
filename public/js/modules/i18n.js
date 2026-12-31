@@ -497,7 +497,9 @@ const DICT = {
     'analysis.phones_fmt':    (n) => `${n} teléfonos a formatear`,
     'analysis.empty_names':   (n) => `${n} nombres vacíos`,
     'analysis.empty_surnames':(n) => `${n} apellidos vacíos`,
-    'analysis.homol_detail':  (cols, total) => `${cols} campo${cols !== 1 ? 's' : ''} · ${total} valores únicos con reducción posible`,
+    'analysis.homol_variants': (name, uniques, groups, ex) => `${name}: ${uniques} valores que podrían ser ${groups}. Ej.: ${ex}`,
+    'analysis.homol_category': (name, uniques, _groups, ex) => `${name}: categoría con ${uniques} valores. Ej.: ${ex}`,
+    'homol.recommended':       'recomendada',
 
     // ── Toasts ────────────────────────────────────────────────
     'toast.data_loaded':          '✓ Datos cargados',
@@ -1282,7 +1284,9 @@ const DICT = {
     'analysis.phones_fmt':    (n) => `${n} phones to format`,
     'analysis.empty_names':   (n) => `${n} empty names`,
     'analysis.empty_surnames':(n) => `${n} empty surnames`,
-    'analysis.homol_detail':  (cols, total) => `${cols} field${cols !== 1 ? 's' : ''} · ${total} unique values with possible reduction`,
+    'analysis.homol_variants': (name, uniques, groups, ex) => `${name}: ${uniques} values that could be ${groups}. E.g. ${ex}`,
+    'analysis.homol_category': (name, uniques, _groups, ex) => `${name}: category with ${uniques} values. E.g. ${ex}`,
+    'homol.recommended':       'recommended',
 
     // ── Toasts ───────────────────────────────────────────────
     'toast.data_loaded':          '✓ Data loaded',

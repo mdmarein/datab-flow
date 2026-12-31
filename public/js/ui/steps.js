@@ -1915,7 +1915,7 @@ export function renderAnalysis(stats, suggested) {
       <span style="font-size:15px;width:20px;text-align:center;flex-shrink:0">${icon}</span>
       <div style="flex:1;min-width:0">
         <div style="font-size:12px;font-weight:500;color:var(--t1)">${label}</div>
-        <div style="font-size:11px;color:var(--t2);margin-top:1px">${esc(detail)}</div>
+        <div style="font-size:11px;color:var(--t2);margin-top:1px;white-space:pre-line">${esc(detail)}</div>
       </div>
       <div style="display:flex;align-items:center;gap:12px;flex-shrink:0">
         ${countEl(count)}
@@ -1951,7 +1951,7 @@ export function renderAnalysis(stats, suggested) {
     : t('analysis.no_names');
 
   const homolDetail = (stats.homolog?.cols || 0) > 0
-    ? t('analysis.homol_detail', stats.homolog.cols, stats.homolog.uniqueTotal)
+    ? stats.homolog.items.map(c => t(`analysis.homol_${c.reason}`, c.header, c.uniques, c.groups, c.examples.join(' / '))).join('\n')
     : t('analysis.no_homol');
 
   const tagDetail = stats.tagCol?.hasCol
@@ -1965,7 +1965,7 @@ export function renderAnalysis(stats, suggested) {
     makeRow('🤖', t('step.nameai'),           nameDetail,                                             (stats.nombre.empty||0) + (stats.apellido.empty||0),      'nameai'),
     makeRow('🏢', t('res.company'),           companyDetail,                                          stats.company.total,                                      'company'),
     makeRow('🌍', t('res.country'),           countryDetail,                                          (stats.country.emptyPais||0) + (stats.phone.totalTel||0), 'country'),
-    makeRow('📋', t('res.homol'),             homolDetail,                                            stats.homolog?.uniqueTotal || 0,                          'fieldhomol'),
+    makeRow('📋', t('res.homol'),             homolDetail,                                            stats.homolog?.cols || 0,                                 'fieldhomol'),
     makeRow('🏷', t('step.fieldtags') || 'Etiquetas', tagDetail,                                     0,                                                        'fieldtags'),
   ];
   // Quitar border-bottom de la última fila para evitar doble línea con el step-bar
@@ -1991,7 +1991,7 @@ let _homoFilter          = 'todas'; // Filtro activo en resultados
 
 export function renderStep9({
   csv, colIdx,
-  homoSrcCols = [], homoTargetMode = 'new', homoTargetName = '', homoTargetColIdx = -1,
+  homoSrcCols = [], homoRecommended = [], homoTargetMode = 'new', homoTargetName = '', homoTargetColIdx = -1,
   homoLibraries = [], homoLibEntries = [], homoLibName = '',
   homoSelectedLibId = '',
   homoResults = [],
@@ -2021,7 +2021,7 @@ export function renderStep9({
   };
   _renderC10AIStatus(aiStatus10, aiProviders, selectedProviderId10, onProvider10Change);
   _updateSB10Homo(homoResults, { homoSrcCols, csv, homoLibraries, homoSelectedLibId, homoLibEntries });
-  _renderC10Body({ csv, colIdx, homoSrcCols, homoTargetMode, homoTargetName, homoTargetColIdx,
+  _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended, homoTargetMode, homoTargetName, homoTargetColIdx,
     homoLibraries, homoLibEntries, homoLibName, homoSelectedLibId,
     homoPromptGen, homoPromptMatch, homoSessions, homoResults });
   _renderC10Results({ homoResults, homoSrcCols, csv });
@@ -2101,7 +2101,7 @@ function _updateSB10Homo(homoResults, { homoSrcCols = [], csv, homoLibraries = [
   sb.innerHTML = statsHtml;
 }
 
-function _renderC10Body({ csv, colIdx, homoSrcCols, homoTargetMode, homoTargetName, homoTargetColIdx,
+function _renderC10Body({ csv, colIdx, homoSrcCols, homoRecommended = [], homoTargetMode, homoTargetName, homoTargetColIdx,
   homoLibraries, homoLibEntries, homoLibName, homoSelectedLibId,
   homoPromptGen, homoPromptMatch, homoSessions, homoResults = [] }) {
   const el = $('c10-body');
@@ -2122,7 +2122,8 @@ function _renderC10Body({ csv, colIdx, homoSrcCols, homoTargetMode, homoTargetNa
     const isSelected = homoSrcCols.indexOf(i) !== -1;
     const chipStyle  = isSelected ? `border-color:${_homoColor};color:${_homoColor};background:${_homoColor}18` : '';
     return `<span class="col-chip" style="${chipStyle}"><label>
-      <input type="radio" name="homo-src-col" data-ci="${i}" ${isSelected ? 'checked' : ''}><span>${esc(h.trim() || `Col ${i+1}`)}</span>
+      <input type="radio" name="homo-src-col" data-ci="${i}" ${isSelected ? 'checked' : ''}><span>${esc(h.trim() || `Col ${i+1}`)}</span>${homoRecommended.includes(i)
+        ? ` <span style="font-size:10px;color:var(--accent)">★ ${t('homol.recommended')}</span>` : ''}
     </label></span>`;
   }).join('');
 

@@ -175,27 +175,6 @@ function handleAnalyze(p) {
   for (const count of emailMap.values()) { if (count > 1) duplicates += count - 1; }
   prog('analyze', 80);
 
-  // Homologación — muestreo de empresa si existe
-  let homolCols = 0, homolUniqueTotal = 0;
-  if (empresaCol) {
-    const HOMOL_SAMPLE = 5000;
-    const sample = empresaCol.length > HOMOL_SAMPLE
-      ? (() => { const step = Math.ceil(empresaCol.length / HOMOL_SAMPLE); const out = []; for (let i = 0; i < empresaCol.length; i += step) { if (empresaCol[i]) out.push(empresaCol[i]); } return out; })()
-      : empresaCol.filter(Boolean);
-
-    const unique = [...new Set(sample.filter(v => !/^\d+$/.test(v)))];
-    if (unique.length >= 3) {
-      const wordFreq = {};
-      unique.forEach(v => {
-        new Set(v.toLowerCase().normalize('NFC').split(/[\s\-_,/]+/).filter(w => w.length > 2)).forEach(w => {
-          wordFreq[w] = (wordFreq[w] || 0) + 1;
-        });
-      });
-      if (Object.values(wordFreq).some(c => c >= 2)) { homolCols = 1; homolUniqueTotal = unique.length; }
-    }
-  }
-  prog('analyze', 100);
-
   const total = emailCol.filter(Boolean).length;
   const stats = {
     total, emailFormat, emailDomain, duplicates, keywords,
@@ -204,7 +183,6 @@ function handleAnalyze(p) {
     phone:    { hasCol: telIdx      >= 0, totalTel  },
     nombre:   { hasCol: nombreIdx   >= 0, empty: nombreEmpty   },
     apellido: { hasCol: apellidoIdx >= 0, empty: apellidoEmpty },
-    homolog:  { cols: homolCols, uniqueTotal: homolUniqueTotal },
   };
   stats.fixTotal    = affectedRows.size;
   stats.okTotal     = Math.max(0, total - affectedRows.size);
@@ -219,7 +197,6 @@ function handleAnalyze(p) {
     keywords:   keywords    > 0,
     company:    stats.company.hasCol && stats.company.total > 0,
     country:    (stats.country.hasCol || stats.phone.hasCol) && (emptyPais > 0 || totalTel > 0),
-    fieldhomol: homolCols > 0,
     nameai:     (stats.nombre.hasCol || stats.apellido.hasCol) && (nombreEmpty + apellidoEmpty > 0),
   };
 
